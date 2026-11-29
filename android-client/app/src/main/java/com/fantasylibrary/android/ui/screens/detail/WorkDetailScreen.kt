@@ -7,10 +7,15 @@ import androidx.compose.foundation.lazy.LazyListScope
 import androidx.compose.foundation.lazy.items
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
-import androidx.compose.material3.HorizontalDivider
 import androidx.compose.runtime.*
 import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.ui.unit.sp
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.Lifecycle
@@ -27,7 +32,9 @@ import java.time.format.DateTimeFormatter
 import com.fantasylibrary.android.di.AppContainer
 import com.fantasylibrary.android.ui.components.*
 import com.fantasylibrary.android.ui.screens.catalog.CatalogMapper
+import com.fantasylibrary.android.ui.theme.InkGreen
 
+@OptIn(ExperimentalLayoutApi::class)
 @Composable
 fun WorkDetailScreen(viewModel: WorkDetailViewModel, container: AppContainer, onBack: () -> Unit, onLogin: () -> Unit,
     onPlayAnime: (Long) -> Unit, profile: ProfileDto?,
@@ -36,7 +43,7 @@ fun WorkDetailScreen(viewModel: WorkDetailViewModel, container: AppContainer, on
     val detail = state.detail
     val failure = state.error
     val session by container.authRepository.session.collectAsStateWithLifecycle()
-    ScrollRoom(if (detail?.work?.type == "GAME") "游戏档案" else "作品档案", onBack, backLabel = "返回") {
+    ScrollRoom(if (detail?.work?.type == "GAME") "游戏档案" else "作品档案", onBack, backLabel = "返回", compact = true) {
         when {
             state.loading -> PageStatus("正在取出作品档案…", busy = true)
             failure != null -> PageStatus(failure.readerMessage(), action = viewModel::retry)
@@ -64,62 +71,84 @@ fun WorkDetailScreen(viewModel: WorkDetailViewModel, container: AppContainer, on
                 val playLabel = if (resume) "继续观看" else if (latest == null) "开始观看" else "观看分集"
                 val dossier: LazyListScope.() -> Unit = {
                     item {
-                        PaperTile(Modifier.fillMaxWidth()) {
-                            Row(Modifier.padding(12.dp), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-                                CoverArt(state.cover, work.cover?.altText, Modifier.width(93.dp).aspectRatio(.73f))
-                                Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                                    work.category?.name?.let { Text(it, color = PageMuted, style = MaterialTheme.typography.labelMedium) }
-                                    Text(work.title, color = PageInk, style = MaterialTheme.typography.titleLarge)
-                                    val metadata = listOfNotNull(
-                                        work.releaseDate,
-                                        detail.anime?.studio?.takeIf { it.isNotBlank() && it != "未知" },
-                                        detail.anime?.episodeCount?.let { "$it 集" },
-                                        CatalogMapper.airingLabel(detail.anime?.airingStatus).takeIf { it.isNotBlank() },
-                                        detail.game?.developer,
-                                        detail.game?.ageRating,
-                                        detail.game?.platforms?.joinToString(" / ") { it.name }?.takeIf { it.isNotEmpty() },
-                                    )
-                                    metadata.forEach { Text(it, color = PageMuted, style = MaterialTheme.typography.bodySmall) }
-                                    stats?.let {
-                                        Text("${it.followers} 人追番 · ${it.plays} 次播放", color = PageMuted,
-                                            style = MaterialTheme.typography.labelMedium)
+                        ArchiveCard(Modifier.fillMaxWidth(), prominent = true) {
+                            BoxWithConstraints(Modifier.fillMaxWidth().padding(12.dp)) {
+                                val coverWidth = (maxWidth * .34f).coerceIn(76.dp, 144.dp)
+                                Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                                    CoverArt(state.cover, work.cover?.altText,
+                                        Modifier.width(coverWidth).aspectRatio(.75f).clip(RoundedCornerShape(8.dp)),
+                                        contentScale = ContentScale.Fit)
+                                    Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(5.dp)) {
+                                        work.category?.name?.takeIf { it.isNotBlank() }?.let {
+                                            Text(it, color = InkGreen, style = MaterialTheme.typography.labelMedium)
+                                        }
+                                        val titleStyle = if (state.isAnime) MaterialTheme.typography.headlineSmall
+                                            else MaterialTheme.typography.titleLarge.copy(fontSize = 18.sp, lineHeight = 24.sp)
+                                        Text(work.title, color = PageInk, style = titleStyle, fontWeight = FontWeight.SemiBold)
+                                        val metadata = listOfNotNull(
+                                            work.releaseDate,
+                                            detail.anime?.studio?.takeIf { it.isNotBlank() && it != "未知" },
+                                            detail.anime?.episodeCount?.let { "$it 集" },
+                                            CatalogMapper.airingLabel(detail.anime?.airingStatus).takeIf { it.isNotBlank() },
+                                            detail.game?.developer?.takeIf { it.isNotBlank() },
+                                            detail.game?.ageRating?.takeIf { it.isNotBlank() },
+                                            detail.game?.platforms?.joinToString(" / ") { it.name }?.takeIf { it.isNotBlank() },
+                                        )
+                                        if (metadata.isNotEmpty()) {
+                                            FlowRow(horizontalArrangement = Arrangement.spacedBy(5.dp),
+                                                verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                                                metadata.forEach { ArchiveLabel(it) }
+                                            }
+                                        }
+                                        stats?.let {
+                                            Text("${it.followers} 人追番 · ${it.plays} 次播放", color = PageMuted,
+                                                style = MaterialTheme.typography.bodySmall)
+                                        }
                                     }
                                 }
                             }
-                            Column(Modifier.padding(start = 12.dp, end = 12.dp, bottom = 9.dp),
-                                verticalArrangement = Arrangement.spacedBy(3.dp)) {
-                                CollectionActions(container, state.baseUrl, work.id, state.isAnime, onLogin) { revision++ }
-                                if (state.isAnime) PageButton(playLabel, { onPlayAnime(work.id) }, emphasized = true)
+                            Box(Modifier.padding(start = 12.dp, end = 12.dp, bottom = 9.dp)) {
+                                CollectionActions(container, state.baseUrl, work.id, state.isAnime, onLogin,
+                                    playLabel = playLabel.takeIf { state.isAnime }, onPlay = { onPlayAnime(work.id) },
+                                    onChanged = { revision++ })
                             }
                         }
                     }
                     if (detail.tags.isNotEmpty()) item {
-                        Text(detail.tags.joinToString("  ·  ") { it.name }, color = PageMuted, style = MaterialTheme.typography.labelMedium)
+                        FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                            detail.tags.forEach { ArchiveLabel(it.name) }
+                        }
                     }
                     work.summary?.takeIf { it.isNotBlank() }?.let { summary ->
                         item {
                             var overflow by remember(summary) { mutableStateOf(false) }
-                            Text("作品简介", color = PageInk, style = MaterialTheme.typography.titleMedium)
-                            Text(summary, Modifier.padding(top = 4.dp), color = PageInk,
-                                style = MaterialTheme.typography.bodyMedium, maxLines = if (showAll) Int.MAX_VALUE else 3,
-                                overflow = TextOverflow.Ellipsis, onTextLayout = { if (!showAll) overflow = it.hasVisualOverflow })
-                            if (overflow || showAll) PageButton(if (showAll) "收起简介" else "展开简介", { showAll = !showAll })
+                            ArchiveCard(Modifier.fillMaxWidth()) {
+                                Column(Modifier.padding(horizontal = 12.dp, vertical = 9.dp),
+                                    verticalArrangement = Arrangement.spacedBy(5.dp)) {
+                                    ArchiveHeading("作品简介")
+                                    Text(summary, color = PageInk, style = MaterialTheme.typography.bodyMedium,
+                                        maxLines = if (showAll) Int.MAX_VALUE else 3, overflow = TextOverflow.Ellipsis,
+                                        onTextLayout = { if (!showAll) overflow = it.hasVisualOverflow })
+                                    if (overflow || showAll) PageButton(if (showAll) "收起简介" else "展开简介", { showAll = !showAll })
+                                }
+                            }
                         }
                     }
                     if (state.isAnime) item {
-                        HorizontalDivider(color = PageLine.copy(alpha = .5f))
-                        Column(Modifier.padding(top = 9.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                            Text("我的观看记录", color = PageInk, style = MaterialTheme.typography.titleMedium)
-                            val recorded = when {
-                                !session.signedIn -> "登录后可在设备间同步观看记录"
-                                progress is Outcome.Err -> "暂时无法读取观看进度"
-                                viewing == null -> "正在读取观看记录…"
-                                latest == null -> "尚未观看"
-                                else -> {
-                                    val complete = detail.anime?.episodeCount?.let { viewing.completedEpisodes >= it } == true
-                                    val active = if (complete) "已看完" else if (!latest.completed) "正在观看第 ${latest.episodeNo} 集" else null
-                                    listOfNotNull("已看 ${viewing.completedEpisodes} 集", active).joinToString(" · ")
-                                }
+                        ArchiveCard(Modifier.fillMaxWidth()) {
+                            Column(Modifier.padding(horizontal = 12.dp, vertical = 10.dp),
+                                verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                                ArchiveHeading("我的观看记录")
+                                val recorded = when {
+                                    !session.signedIn -> "登录后可在设备间同步观看记录"
+                                    progress is Outcome.Err -> "暂时无法读取观看进度"
+                                    viewing == null -> "正在读取观看记录…"
+                                    latest == null -> "尚未观看"
+                                    else -> {
+                                        val complete = detail.anime?.episodeCount?.let { viewing.completedEpisodes >= it } == true
+                                        val active = if (complete) "已看完" else if (!latest.completed) "正在观看第 ${latest.episodeNo} 集" else null
+                                        listOfNotNull("已看 ${viewing.completedEpisodes} 集", active).joinToString(" · ")
+                                    }
                             }
                             Text(recorded, color = PageMuted, style = MaterialTheme.typography.bodyMedium)
                             if (latest != null && session.signedIn) {
@@ -132,16 +161,24 @@ fun WorkDetailScreen(viewModel: WorkDetailViewModel, container: AppContainer, on
                                 Text(date, color = PageMuted, style = MaterialTheme.typography.labelSmall)
                             }
                             if (progress is Outcome.Err) PageButton("重试", { revision++ })
+                            }
                         }
                     }
                     if (!state.isAnime) item { DownloadActions(container, state.baseUrl, work.id) }
                     val gallery = state.gallery.filter { it.ok }.distinctBy { it.resolved }
                     if (gallery.isNotEmpty()) item {
-                        Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                            ScrollHeading("馆藏插图")
-                            LazyRow(horizontalArrangement = Arrangement.spacedBy(9.dp)) {
-                                items(gallery, key = { it.resolved.orEmpty() }) { image ->
-                                    PaperTile(Modifier.width(200.dp)) { CoverArt(image, "馆藏插图", Modifier.fillMaxWidth().aspectRatio(1.5f)) }
+                        ArchiveCard(Modifier.fillMaxWidth()) {
+                            BoxWithConstraints(Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 10.dp)) {
+                                val pictureWidth = if (gallery.size == 1) maxWidth.coerceAtMost(520.dp)
+                                    else (maxWidth * .86f).coerceAtMost(360.dp)
+                                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                                    ArchiveHeading("馆藏插图")
+                                    LazyRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                                        items(gallery, key = { it.resolved.orEmpty() }) { image ->
+                                            CoverArt(image, "馆藏插图", Modifier.width(pictureWidth).aspectRatio(1.78f)
+                                                .clip(RoundedCornerShape(7.dp)))
+                                        }
+                                    }
                                 }
                             }
                         }
@@ -154,18 +191,22 @@ fun WorkDetailScreen(viewModel: WorkDetailViewModel, container: AppContainer, on
                         work.id, state.baseUrl, container.apiClient.allowCleartext, session.signedIn, onLogin,
                         game = true, avatarKey = profile?.avatarKey, displayName = session.displayName,
                     ) { commentItems, composer ->
-                        Column(Modifier.fillMaxSize()) {
-                            LazyColumn(Modifier.weight(1f).fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(10.dp),
-                                contentPadding = PaddingValues(16.dp)) {
-                                dossier()
-                                commentItems()
+                        Box(Modifier.fillMaxSize(), contentAlignment = Alignment.TopCenter) {
+                            Column(Modifier.widthIn(max = 820.dp).fillMaxSize()) {
+                                LazyColumn(Modifier.weight(1f).fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(10.dp),
+                                    contentPadding = PaddingValues(horizontal = 14.dp, vertical = 12.dp)) {
+                                    dossier()
+                                    commentItems()
+                                }
+                                composer()
                             }
-                            composer()
                         }
                     }
                 } else {
-                    LazyColumn(Modifier.fillMaxSize(), verticalArrangement = Arrangement.spacedBy(10.dp),
-                        contentPadding = PaddingValues(16.dp), content = dossier)
+                    Box(Modifier.fillMaxSize(), contentAlignment = Alignment.TopCenter) {
+                        LazyColumn(Modifier.widthIn(max = 820.dp).fillMaxSize(), verticalArrangement = Arrangement.spacedBy(10.dp),
+                            contentPadding = PaddingValues(horizontal = 14.dp, vertical = 12.dp), content = dossier)
+                    }
                 }
             }
         }

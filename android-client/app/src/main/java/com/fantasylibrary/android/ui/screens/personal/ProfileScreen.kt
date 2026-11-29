@@ -1,11 +1,13 @@
 package com.fantasylibrary.android.ui.screens.personal
 
 import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.material3.ButtonDefaults
+import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
@@ -13,6 +15,10 @@ import androidx.compose.runtime.*
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.unit.sp
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
@@ -20,6 +26,7 @@ import com.fantasylibrary.android.data.network.*
 import com.fantasylibrary.android.di.AppContainer
 import com.fantasylibrary.android.ui.components.*
 import com.fantasylibrary.android.ui.theme.BrassBright
+import com.fantasylibrary.android.ui.theme.InkGreen
 import kotlinx.coroutines.launch
 
 private enum class Section(val title: String) {
@@ -34,6 +41,7 @@ fun watchStatusLabel(status: String?) = when (status) {
     else -> null
 }
 
+@OptIn(ExperimentalLayoutApi::class)
 @Composable
 fun ProfileScreen(container: AppContainer, onBack: () -> Unit, onLogin: () -> Unit,
     onSettings: () -> Unit, onWork: (Long) -> Unit, onPost: (Long) -> Unit, openHistory: Boolean = false,
@@ -57,14 +65,16 @@ fun ProfileScreen(container: AppContainer, onBack: () -> Unit, onLogin: () -> Un
         value = if (base.isNotBlank() && session.signedIn) repo.collection(base) else null
     }
 
-    ScrollRoom("个人书架", onBack, actions = {
+    ScrollRoom("个人书架", onBack, compact = true, actions = {
         TextButton(onClick = onSettings, colors = ButtonDefaults.textButtonColors(contentColor = BrassBright)) { Text("设置") }
     }) {
         if (!session.signedIn) {
-            Column(Modifier.fillMaxWidth().padding(16.dp)) {
-                ScrollHeading("私人藏书室")
-                PageStatus(message ?: "登录后即可同步追番进度、收藏、愿望单和馆内消息。",
-                    actionLabel = "登录图书馆", action = onLogin)
+            Box(Modifier.fillMaxWidth(), contentAlignment = Alignment.TopCenter) {
+                Column(Modifier.widthIn(max = 760.dp).fillMaxWidth().padding(14.dp)) {
+                    ArchiveHeading("私人藏书室")
+                    PageStatus(message ?: "登录后即可同步追番进度、收藏、愿望单和馆内消息。",
+                        actionLabel = "登录图书馆", action = onLogin)
+                }
             }
             return@ScrollRoom
         }
@@ -72,60 +82,68 @@ fun ProfileScreen(container: AppContainer, onBack: () -> Unit, onLogin: () -> Un
         val person = (profile as? Outcome.Ok)?.value
         val saved = (collection as? Outcome.Ok)?.value
         val name = person?.displayName?.ifBlank { session.username } ?: session.displayName.ifBlank { session.username }
-        PaperTile(Modifier.fillMaxWidth().padding(start = 16.dp, end = 16.dp, top = 15.dp)) {
-            Row(Modifier.fillMaxWidth().padding(13.dp), verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(11.dp)) {
-                ReaderAvatar(person?.avatarKey, base, cleartext, name, Modifier.size(54.dp))
-                Column(Modifier.weight(1f)) {
-                    Text(name, color = PageInk, style = MaterialTheme.typography.titleLarge, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                    Text(person?.bio?.takeIf { it.isNotBlank() } ?: "@${person?.username ?: session.username}", color = PageMuted,
-                        style = MaterialTheme.typography.bodyMedium, maxLines = 2, overflow = TextOverflow.Ellipsis)
-                }
-                PageButton("退出", enabled = !busy, onClick = {
-                    busy = true
-                    scope.launch {
-                        try {
-                            val result = container.authRepository.logout(base)
-                            if (result is Outcome.Err) message = "本机已退出，服务器暂未确认。"
-                        } finally { busy = false }
-                    }
-                })
-            }
-            if (saved != null) Row(Modifier.fillMaxWidth().padding(start = 14.dp, end = 14.dp, bottom = 12.dp),
-                horizontalArrangement = Arrangement.spacedBy(13.dp)) {
-                Text("${saved.count { it.workType == "ANIME" }} 部追番", color = PageMuted, style = MaterialTheme.typography.labelMedium)
-                Text("${saved.count { it.workType == "GAME" && it.favorite == 1 }} 游戏收藏", color = PageMuted, style = MaterialTheme.typography.labelMedium)
-                Text("${saved.count { it.workType == "GAME" && it.wishlist == 1 }} 愿望单", color = PageMuted, style = MaterialTheme.typography.labelMedium)
-            }
-        }
-        if (profile is Outcome.Err) PageButton("重试读取个人资料", { retry++ }, enabled = !busy)
-        LazyRow(contentPadding = PaddingValues(horizontal = 16.dp), horizontalArrangement = Arrangement.spacedBy(7.dp)) {
-            items(Section.entries, key = { it.name }) { choice -> PageChip(choice.title, section == choice) { section = choice } }
-        }
-        key(section) {
-            when (section) {
-                Section.History -> HistoryList(container, base, cleartext, onWork)
-                Section.Inbox -> InboxList(container, base, onWork, onPost)
-                else -> when (val result = collection) {
-                    null -> PageStatus("正在取出私人藏书…", busy = true)
-                    is Outcome.Err -> PageStatus(result.failure.readerMessage(), action = { retry++ })
-                    is Outcome.Ok -> {
-                        val entries = result.value.filter {
-                            when (section) {
-                                Section.Anime -> it.workType == "ANIME"
-                                Section.Games -> it.workType == "GAME" && it.favorite == 1
-                                Section.Wishlist -> it.workType == "GAME" && it.wishlist == 1
-                                else -> false
-                            }
+        Box(Modifier.fillMaxSize(), contentAlignment = Alignment.TopCenter) {
+            Column(Modifier.widthIn(max = 760.dp).fillMaxSize()) {
+                ArchiveCard(Modifier.fillMaxWidth().padding(start = 14.dp, end = 14.dp, top = 12.dp), prominent = true) {
+                    Row(Modifier.fillMaxWidth().padding(horizontal = 11.dp, vertical = 8.dp), verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(9.dp)) {
+                        ReaderAvatar(person?.avatarKey, base, cleartext, name, Modifier.size(44.dp))
+                        Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                            Text(name, color = PageInk, style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.SemiBold,
+                                maxLines = 2, overflow = TextOverflow.Ellipsis)
+                            Text(person?.bio?.takeIf { it.isNotBlank() } ?: "@${person?.username ?: session.username}", color = PageMuted,
+                                style = MaterialTheme.typography.bodySmall, maxLines = 2, overflow = TextOverflow.Ellipsis)
                         }
-                        if (entries.isEmpty()) PageStatus("这一卷暂时没有收藏。")
-                        else LazyColumn(Modifier.fillMaxSize(), state = rememberLazyListState(), contentPadding = PaddingValues(16.dp),
-                            verticalArrangement = Arrangement.spacedBy(9.dp)) {
-                            items(entries, key = { it.workId }) { item ->
-                                val meta = if (item.workType == "ANIME")
-                                    listOfNotNull(watchStatusLabel(item.watchStatus), progressLabel(item.watchedEpisodes, item.episodeCount)).joinToString(" · ")
-                                else if (section == Section.Wishlist) "愿望单" else "已收藏"
-                                PersonalEntry(item.title, item.coverUrl, meta, base, cleartext) { onWork(item.workId) }
+                        PageButton("退出", enabled = !busy, onClick = {
+                            busy = true
+                            scope.launch {
+                                try {
+                                    val result = container.authRepository.logout(base)
+                                    if (result is Outcome.Err) message = "本机已退出，服务器暂未确认。"
+                                } finally { busy = false }
+                            }
+                        })
+                    }
+                    if (saved != null) {
+                        HorizontalDivider(Modifier.padding(horizontal = 11.dp), color = PageLine.copy(alpha = .27f))
+                        FlowRow(Modifier.fillMaxWidth().padding(horizontal = 11.dp, vertical = 8.dp),
+                            horizontalArrangement = Arrangement.spacedBy(6.dp), verticalArrangement = Arrangement.spacedBy(5.dp)) {
+                            ArchiveLabel("${saved.count { it.workType == "ANIME" }} 部追番")
+                            ArchiveLabel("${saved.count { it.workType == "GAME" && it.favorite == 1 }} 游戏收藏")
+                            ArchiveLabel("${saved.count { it.workType == "GAME" && it.wishlist == 1 }} 愿望单")
+                        }
+                    }
+                }
+                if (profile is Outcome.Err) PageButton("重试读取个人资料", { retry++ }, enabled = !busy)
+                LazyRow(contentPadding = PaddingValues(horizontal = 14.dp), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                    items(Section.entries, key = { it.name }) { choice -> ArchiveFilter(choice.title, section == choice) { section = choice } }
+                }
+                key(section) {
+                    when (section) {
+                        Section.History -> HistoryList(container, base, cleartext, onWork)
+                        Section.Inbox -> InboxList(container, base, onWork, onPost)
+                        else -> when (val result = collection) {
+                            null -> PageStatus("正在取出私人藏书…", busy = true)
+                            is Outcome.Err -> PageStatus(result.failure.readerMessage(), action = { retry++ })
+                            is Outcome.Ok -> {
+                                val entries = result.value.filter {
+                                    when (section) {
+                                        Section.Anime -> it.workType == "ANIME"
+                                        Section.Games -> it.workType == "GAME" && it.favorite == 1
+                                        Section.Wishlist -> it.workType == "GAME" && it.wishlist == 1
+                                        else -> false
+                                    }
+                                }
+                                if (entries.isEmpty()) PageStatus("这一卷暂时没有收藏。")
+                                else LazyColumn(Modifier.fillMaxSize(), state = rememberLazyListState(), contentPadding = PaddingValues(start = 14.dp, end = 14.dp, top = 4.dp, bottom = 16.dp),
+                                    verticalArrangement = Arrangement.spacedBy(9.dp)) {
+                                    items(entries, key = { it.workId }) { item ->
+                                        val meta = if (item.workType == "ANIME")
+                                            listOfNotNull(watchStatusLabel(item.watchStatus), progressLabel(item.watchedEpisodes, item.episodeCount)).joinToString(" · ")
+                                        else if (section == Section.Wishlist) "愿望单" else "已收藏"
+                                        PersonalEntry(item.title, item.coverUrl, meta, base, cleartext) { onWork(item.workId) }
+                                    }
+                                }
                             }
                         }
                     }
@@ -156,12 +174,14 @@ private fun HistoryList(container: AppContainer, base: String, cleartext: Boolea
         }
         busy = false
     }
-    LazyColumn(Modifier.fillMaxSize(), state = rememberLazyListState(), contentPadding = PaddingValues(16.dp),
+    LazyColumn(Modifier.fillMaxSize(), state = rememberLazyListState(), contentPadding = PaddingValues(start = 14.dp, end = 14.dp, top = 4.dp, bottom = 16.dp),
         verticalArrangement = Arrangement.spacedBy(9.dp)) {
         items(records, key = { it.id }) { record ->
-            val meta = listOfNotNull(watchStatusLabel(record.watchStatus), progressLabel(record.watchedEpisodes, record.episodeCount),
-                record.recordedAt.take(10)).joinToString(" · ")
-            PersonalEntry(record.title, record.coverUrl, meta, base, cleartext) { onWork(record.workId) }
+            val meta = listOfNotNull(watchStatusLabel(record.watchStatus),
+                progressLabel(record.watchedEpisodes, record.episodeCount)).joinToString(" · ")
+            PersonalEntry(record.title, record.coverUrl, meta, base, cleartext, date = record.recordedAt.take(10)) {
+                onWork(record.workId)
+            }
         }
         when {
             error != null -> item { PageStatus(error.orEmpty(), action = { retry++ }) }
@@ -172,6 +192,7 @@ private fun HistoryList(container: AppContainer, base: String, cleartext: Boolea
     }
 }
 
+@OptIn(ExperimentalLayoutApi::class)
 @Composable
 private fun InboxList(container: AppContainer, base: String, onWork: (Long) -> Unit, onPost: (Long) -> Unit) {
     var page by remember(base) { mutableIntStateOf(1) }
@@ -198,17 +219,21 @@ private fun InboxList(container: AppContainer, base: String, onWork: (Long) -> U
         }
         busy = false
     }
-    LazyColumn(Modifier.fillMaxSize(), state = rememberLazyListState(), contentPadding = PaddingValues(16.dp),
+    LazyColumn(Modifier.fillMaxSize(), state = rememberLazyListState(), contentPadding = PaddingValues(start = 14.dp, end = 14.dp, top = 4.dp, bottom = 16.dp),
         verticalArrangement = Arrangement.spacedBy(9.dp)) {
-        if (unread > 0) item { ScrollHeading("$unread 条未读消息") }
+        if (unread > 0) item { ArchiveHeading("$unread 条未读消息") }
         items(notices, key = { it.id }) { notice ->
-            PaperTile(Modifier.fillMaxWidth()) {
-                Column(Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(5.dp)) {
-                    Text(notice.actorName, color = PageMuted, style = MaterialTheme.typography.labelMedium)
-                    Text(notice.postTitle, color = PageInk, style = MaterialTheme.typography.titleSmall)
-                    notice.excerpt?.let { Text(it, color = PageInk, maxLines = 3, overflow = TextOverflow.Ellipsis) }
-                    Text(notice.createdAt.take(10), color = PageMuted, style = MaterialTheme.typography.labelSmall)
-                    Row {
+            ArchiveCard(Modifier.fillMaxWidth()) {
+                Column(Modifier.padding(horizontal = 11.dp, vertical = 8.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                    Text(notice.postTitle, color = PageInk, style = MaterialTheme.typography.titleMedium,
+                        fontWeight = FontWeight.SemiBold)
+                    Text(notice.actorName, color = InkGreen, style = MaterialTheme.typography.bodySmall)
+                    notice.excerpt?.let {
+                        Text(it, color = PageInk, style = MaterialTheme.typography.bodySmall,
+                            maxLines = 3, overflow = TextOverflow.Ellipsis)
+                    }
+                    Text(notice.createdAt.take(10), color = PageMuted, style = MaterialTheme.typography.labelSmall.copy(letterSpacing = 0.sp))
+                    FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                         if (notice.screeningWorkId != null || notice.postId > 0) PageButton("查看原文", {
                             if (notice.screeningWorkId != null) onWork(notice.screeningWorkId) else onPost(notice.postId)
                         })
@@ -240,13 +265,21 @@ private fun InboxList(container: AppContainer, base: String, onWork: (Long) -> U
 }
 
 @Composable
-private fun PersonalEntry(title: String, cover: String?, meta: String, base: String, cleartext: Boolean, open: () -> Unit) {
-    PaperTile(Modifier.fillMaxWidth(), open) {
-        Row(verticalAlignment = Alignment.CenterVertically) {
-            CoverArt(MediaUrls.resolve(cover, base, cleartext), null, Modifier.width(62.dp).height(76.dp))
-            Column(Modifier.weight(1f).padding(11.dp), verticalArrangement = Arrangement.spacedBy(5.dp)) {
-                Text(title, color = PageInk, style = MaterialTheme.typography.titleSmall, maxLines = 2, overflow = TextOverflow.Ellipsis)
-                Text(meta, color = PageMuted, style = MaterialTheme.typography.bodySmall)
+private fun PersonalEntry(
+    title: String, cover: String?, meta: String, base: String, cleartext: Boolean,
+    date: String? = null, open: () -> Unit,
+) {
+    ArchiveCard(Modifier.fillMaxWidth(), open) {
+        Row(Modifier.padding(8.dp), verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+            CoverArt(MediaUrls.resolve(cover, base, cleartext), null, Modifier.width(56.dp).aspectRatio(.76f)
+                .clip(RoundedCornerShape(6.dp)), contentScale = ContentScale.Fit)
+            Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                Text(title, color = PageInk, style = MaterialTheme.typography.titleMedium,
+                    fontWeight = FontWeight.SemiBold, maxLines = 2, overflow = TextOverflow.Ellipsis)
+                Text(meta, color = InkGreen, style = MaterialTheme.typography.bodySmall)
+                if (!date.isNullOrBlank()) Text(date, color = PageMuted,
+                    style = MaterialTheme.typography.labelSmall.copy(letterSpacing = 0.sp))
             }
         }
     }

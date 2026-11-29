@@ -7,7 +7,10 @@ import androidx.compose.foundation.interaction.collectIsPressedAsState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
+import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.TextButton
+import androidx.compose.ui.Alignment
 import androidx.compose.material3.Text
 import androidx.compose.runtime.*
 import androidx.compose.ui.Modifier
@@ -27,7 +30,10 @@ import kotlinx.coroutines.launch
 @Composable
 fun CollectionActions(
     container: AppContainer, base: String, work: Long, isAnime: Boolean,
-    onLogin: () -> Unit, onChanged: () -> Unit = {},
+    onLogin: () -> Unit,
+    playLabel: String? = null,
+    onPlay: () -> Unit = {},
+    onChanged: () -> Unit = {},
 ) {
     val session by container.authRepository.session.collectAsStateWithLifecycle()
     key(base, work, session.username) {
@@ -79,17 +85,24 @@ fun CollectionActions(
         val wishlist = saved?.wishlist == 1
         val enabled = !loading && !busy && ready
         Column(verticalArrangement = Arrangement.spacedBy(3.dp)) {
-            val row = if (isAnime) Modifier.fillMaxWidth() else Modifier.fillMaxWidth().height(IntrinsicSize.Min)
+            val paired = !isAnime || playLabel != null
+            val row = if (paired) Modifier.fillMaxWidth().height(IntrinsicSize.Min) else Modifier.fillMaxWidth()
             Row(row, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 if (isAnime) {
-                    RelationshipButton(if (favorite) "✓ 已追番" else "＋ 追番", favorite, enabled) {
-                        select(CollectionSelection.FOLLOW, !favorite)
+                    val label = if (favorite) "✓ 已追番" else "＋ 追番"
+                    val follow = { select(CollectionSelection.FOLLOW, !favorite) }
+                    if (playLabel == null) {
+                        RelationshipButton(label, favorite, enabled, onClick = follow)
+                    } else {
+                        RelationshipButton(label, favorite, enabled, Modifier.weight(1f).fillMaxHeight(),
+                            archiveStyle = true, onClick = follow)
+                        ArchiveAction(playLabel, onPlay, Modifier.weight(1f).fillMaxHeight(), primary = !favorite)
                     }
                 } else {
-                    RelationshipButton(if (favorite) "★ 已收藏" else "☆ 收藏", favorite, enabled, Modifier.weight(1f).fillMaxHeight()) {
+                    RelationshipButton(if (favorite) "★ 已收藏" else "☆ 收藏", favorite, enabled, Modifier.weight(1f).fillMaxHeight(), archiveStyle = true) {
                         select(CollectionSelection.FAVORITE, !favorite)
                     }
-                    RelationshipButton(if (wishlist) "✓ 已加入愿望单" else "＋ 加入愿望单", wishlist, enabled, Modifier.weight(1f).fillMaxHeight()) {
+                    RelationshipButton(if (wishlist) "✓ 已加入愿望单" else "＋ 加入愿望单", wishlist, enabled, Modifier.weight(1f).fillMaxHeight(), archiveStyle = true) {
                         select(CollectionSelection.WISHLIST, !wishlist)
                     }
                 }
@@ -105,14 +118,20 @@ fun CollectionActions(
 
 @Composable
 private fun RelationshipButton(
-    label: String, active: Boolean, enabled: Boolean, modifier: Modifier = Modifier, onClick: () -> Unit,
+    label: String, active: Boolean, enabled: Boolean, modifier: Modifier = Modifier,
+    archiveStyle: Boolean = false, onClick: () -> Unit,
 ) {
     val interaction = remember { MutableInteractionSource() }
     val pressed by interaction.collectIsPressedAsState()
     val scale by animateFloatAsState(if (pressed) .97f else 1f, label = "collection press")
+    val control = modifier.heightIn(min = 48.dp).scale(scale).semantics { selected = active }
+    if (archiveStyle) {
+        ArchiveAction(label, onClick, control, enabled, primary = active, interaction = interaction)
+        return
+    }
     Button(
         onClick = onClick, enabled = enabled, interactionSource = interaction,
-        modifier = modifier.heightIn(min = 48.dp).scale(scale).semantics { selected = active },
+        modifier = control,
         contentPadding = PaddingValues(horizontal = 7.dp, vertical = 8.dp),
         shape = RoundedCornerShape(7.dp),
         colors = ButtonDefaults.buttonColors(
@@ -132,19 +151,34 @@ fun DownloadActions(container: AppContainer, base: String, workId: Long) {
     }
     val uri = LocalUriHandler.current
     var error by remember { mutableStateOf<String?>(null) }
-    PaperTile(Modifier.fillMaxWidth()) {
-        Column(Modifier.padding(13.dp), verticalArrangement = Arrangement.spacedBy(5.dp)) {
-            ScrollHeading("下载来源")
+    ArchiveCard(Modifier.fillMaxWidth()) {
+        Column(Modifier.padding(horizontal = 12.dp, vertical = 10.dp)) {
+            ArchiveHeading("下载来源")
             when (val result = nodes) {
                 null -> PageStatus("正在读取节点…", busy = true)
                 is Outcome.Err -> PageStatus(result.failure.readerMessage(), action = { retry++ })
                 is Outcome.Ok -> {
                     if (result.value.isEmpty()) Text("该作品暂未提供下载。", color = PageMuted)
-                    result.value.forEach { node ->
-                        val link = MediaUrls.resolve(node.url, base, container.apiClient.allowCleartext).resolved
-                        if (link != null) PageButton(listOfNotNull(node.label, node.platform?.takeIf { it.isNotBlank() }).joinToString(" · "), {
-                            try { uri.openUri(link) } catch (_: IllegalArgumentException) { error = "当前设备无法打开这个下载来源。" }
-                        })
+                    val sources = result.value.mapNotNull { node ->
+                        MediaUrls.resolve(node.url, base, container.apiClient.allowCleartext).resolved?.let { node to it }
+                    }
+                    sources.forEachIndexed { index, (node, link) ->
+                        if (index > 0) HorizontalDivider(color = PageLine.copy(alpha = .23f))
+                        val label = listOfNotNull(node.label, node.platform?.takeIf { it.isNotBlank() }).joinToString(" · ")
+                        TextButton(
+                            onClick = {
+                                try { uri.openUri(link) }
+                                catch (_: IllegalArgumentException) { error = "当前设备无法打开这个下载来源。" }
+                            },
+                            modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp),
+                            colors = ButtonDefaults.textButtonColors(contentColor = InkGreen),
+                            contentPadding = PaddingValues(horizontal = 5.dp, vertical = 5.dp),
+                        ) {
+                            Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+                                Text(label, Modifier.weight(1f), style = MaterialTheme.typography.bodyMedium)
+                                Text("›", Modifier.padding(start = 8.dp), style = MaterialTheme.typography.titleMedium)
+                            }
+                        }
                     }
                 }
             }

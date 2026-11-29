@@ -28,15 +28,22 @@ val PageLine = Color(0xFFAB8859)
 val PageCard = Color(0xEAF9EAC9)
 
 @Composable
-fun ScrollRoom(title: String, onBack: () -> Unit, backLabel: String = "收卷", actions: @Composable RowScope.() -> Unit = {}, content: @Composable ColumnScope.() -> Unit) {
+fun ScrollRoom(
+    title: String, onBack: () -> Unit, backLabel: String = "收卷",
+    actions: @Composable RowScope.() -> Unit = {},
+    compact: Boolean = false,
+    header: @Composable ColumnScope.() -> Unit = {},
+    content: @Composable ColumnScope.() -> Unit,
+) {
     Column(Modifier.fillMaxSize().background(InkGreenDeep).windowInsetsPadding(WindowInsets.safeDrawing)) {
-        Row(Modifier.fillMaxWidth().padding(horizontal = 12.dp).heightIn(min = 57.dp),
+        Row(Modifier.fillMaxWidth().padding(horizontal = 12.dp).heightIn(min = if (compact) 50.dp else 57.dp),
             verticalAlignment = Alignment.CenterVertically) {
             TextButton(onClick = onBack, colors = ButtonDefaults.textButtonColors(contentColor = BrassBright)) { Text("‹ $backLabel") }
             Text(title, color = Parchment, style = MaterialTheme.typography.titleLarge, modifier = Modifier.weight(1f).padding(start = 5.dp))
             actions()
         }
-        Box(Modifier.fillMaxWidth().height(2.dp).background(BrassDim))
+        header()
+        Box(Modifier.fillMaxWidth().height(if (compact) 1.dp else 2.dp).background(BrassDim))
         Box(Modifier.weight(1f).fillMaxWidth().background(PagePaper)) {
             Image(painterResource(R.drawable.scroll_paper), null, Modifier.matchParentSize(), contentScale = ContentScale.Crop, alpha = .20f)
             Column(Modifier.fillMaxSize(), content = content)
@@ -95,10 +102,13 @@ fun PageStatus(text: String, busy: Boolean = false, actionLabel: String = "重�
 fun Failure.readerMessage(): String = message.ifBlank { title }
 
 @Composable
-fun CoverArt(check: MediaUrls.Check?, label: String?, modifier: Modifier = Modifier, mark: String = "✧") {
+fun CoverArt(
+    check: MediaUrls.Check?, label: String?, modifier: Modifier = Modifier, mark: String = "✧",
+    contentScale: ContentScale = ContentScale.Crop,
+) {
     Box(modifier.background(InkGreenDeep), contentAlignment = Alignment.Center) {
         Text(mark, color = BrassDim, style = MaterialTheme.typography.headlineSmall)
-        if (check?.ok == true) AsyncImage(check.resolved, label, Modifier.matchParentSize(), contentScale = ContentScale.Crop)
+        if (check?.ok == true) AsyncImage(check.resolved, label, Modifier.matchParentSize(), contentScale = contentScale)
     }
 }
 

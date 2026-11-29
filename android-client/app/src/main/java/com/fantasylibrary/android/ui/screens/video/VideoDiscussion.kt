@@ -56,10 +56,9 @@ fun WorkDiscussion(
 
     val comments: LazyListScope.() -> Unit = {
         item {
-            ScrollHeading(
-                (if (game) "游戏评论" else "番剧评论") + (state.total?.let { " · $it" } ?: ""),
-                if (game) "按最新排序" else "按最新排序 · 同一番剧的各集共享讨论",
-            )
+            val count = state.total?.let { " · $it" }.orEmpty()
+            if (game) ArchiveHeading("游戏评论$count", "按最新排序")
+            else ScrollHeading("番剧评论$count", "按最新排序 · 同一番剧的各集共享讨论")
         }
         items(state.threads, key = { it.comment.id }) { thread ->
             val root = thread.comment.id
@@ -91,14 +90,16 @@ fun WorkDiscussion(
     }
     val hint = if (game) "写下你的评论……" else "写下你的评论"
     content(comments) {
+        if (game) HorizontalDivider(color = PageLine.copy(alpha = .38f))
         Row(Modifier.fillMaxWidth().background(PageCard).padding(horizontal = 12.dp, vertical = 2.dp),
             verticalAlignment = Alignment.CenterVertically) {
             if (game && signedIn) {
-                ReaderAvatar(avatarKey, base, cleartext, displayName)
+                ReaderAvatar(avatarKey, base, cleartext, displayName, Modifier.size(34.dp))
                 Spacer(Modifier.width(8.dp))
             }
             Surface(onClick = { reply(null) }, modifier = Modifier.weight(1f).padding(vertical = 5.dp),
-                color = PagePaper, border = BorderStroke(1.dp, PageLine), shape = RoundedCornerShape(24.dp)) {
+                color = PagePaper, border = BorderStroke(1.dp, if (game) PageLine.copy(alpha = .64f) else PageLine),
+                shape = RoundedCornerShape(24.dp)) {
                 Box(Modifier.heightIn(min = 46.dp).padding(horizontal = 14.dp), contentAlignment = Alignment.CenterStart) {
                     Text(if (signedIn) hint else "登录后发表评论", color = PageMuted,
                         style = MaterialTheme.typography.bodyMedium)
