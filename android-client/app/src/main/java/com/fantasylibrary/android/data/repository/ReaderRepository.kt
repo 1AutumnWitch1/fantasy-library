@@ -33,22 +33,22 @@ class ReaderRepository(private val client: ApiClient, private val auth: AuthRepo
         callApi("发表手稿") { api.publish(json, images) }
     }
 
-    suspend fun screeningThreads(base: String, workId: Long, page: Int, member: Boolean) = callApi("读取番剧评论") {
+    suspend fun screeningThreads(base: String, workId: Long, page: Int, member: Boolean, type: String?) = callApi("读取作品评论") {
         val api = client.api(base)
-        if (member) api.memberScreeningThreads(workId, page) else api.screeningThreads(workId, page)
+        if (member) api.memberScreeningThreads(workId, page, type) else api.screeningThreads(workId, page, type)
     }
 
-    suspend fun screeningReplies(base: String, workId: Long, root: Long, page: Int, member: Boolean) = callApi("读取回复") {
+    suspend fun screeningReplies(base: String, workId: Long, root: Long, page: Int, member: Boolean, type: String?) = callApi("读取回复") {
         val api = client.api(base)
-        if (member) api.memberScreeningReplies(workId, root, page) else api.screeningReplies(workId, root, page)
+        if (member) api.memberScreeningReplies(workId, root, page, type) else api.screeningReplies(workId, root, page, type)
     }
 
-    suspend fun screeningComment(base: String, workId: Long, draft: CommentDraft) = write(base) { api ->
-        callApi("发送番剧评论") { api.addScreeningComment(workId, draft) }
+    suspend fun screeningComment(base: String, workId: Long, draft: CommentDraft, type: String?) = write(base) { api ->
+        callApi("发送作品评论") { api.addScreeningComment(workId, draft, type) }
     }
 
-    suspend fun screeningLike(base: String, workId: Long, id: Long, liked: Boolean) = write(base) { api ->
-        callApi("更新评论点赞") { api.screeningLike(workId, id, CommentLikeDto(liked)) }
+    suspend fun screeningLike(base: String, workId: Long, id: Long, liked: Boolean, type: String?) = write(base) { api ->
+        callApi("更新评论点赞") { api.screeningLike(workId, id, CommentLikeDto(liked), type) }
     }
 
     suspend fun updateProfile(base: String, form: ProfileEditDto) = write(base) { api ->

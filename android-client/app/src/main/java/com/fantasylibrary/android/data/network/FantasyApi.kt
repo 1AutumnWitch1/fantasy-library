@@ -111,22 +111,22 @@ interface FantasyApi {
     suspend fun publish(@Part("post") post: okhttp3.RequestBody, @Part images: List<okhttp3.MultipartBody.Part>): ApiEnvelope<CreatedDto>
 
     @GET("api/works/{id}/comment-threads")
-    suspend fun screeningThreads(@Path("id") workId: Long, @Query("page") page: Int): ApiEnvelope<PageDto<ScreeningThreadDto>>
+    suspend fun screeningThreads(@Path("id") workId: Long, @Query("page") page: Int, @Query("type") type: String? = null): ApiEnvelope<PageDto<ScreeningThreadDto>>
 
     @GET("api/me/works/{id}/comment-threads")
-    suspend fun memberScreeningThreads(@Path("id") workId: Long, @Query("page") page: Int): ApiEnvelope<PageDto<ScreeningThreadDto>>
+    suspend fun memberScreeningThreads(@Path("id") workId: Long, @Query("page") page: Int, @Query("type") type: String? = null): ApiEnvelope<PageDto<ScreeningThreadDto>>
 
     @GET("api/works/{id}/comments/{root}/replies")
-    suspend fun screeningReplies(@Path("id") workId: Long, @Path("root") root: Long, @Query("page") page: Int): ApiEnvelope<PageDto<ScreeningCommentDto>>
+    suspend fun screeningReplies(@Path("id") workId: Long, @Path("root") root: Long, @Query("page") page: Int, @Query("type") type: String? = null): ApiEnvelope<PageDto<ScreeningCommentDto>>
 
     @GET("api/me/works/{id}/comments/{root}/replies")
-    suspend fun memberScreeningReplies(@Path("id") workId: Long, @Path("root") root: Long, @Query("page") page: Int): ApiEnvelope<PageDto<ScreeningCommentDto>>
+    suspend fun memberScreeningReplies(@Path("id") workId: Long, @Path("root") root: Long, @Query("page") page: Int, @Query("type") type: String? = null): ApiEnvelope<PageDto<ScreeningCommentDto>>
 
     @POST("api/me/works/{id}/comments")
-    suspend fun addScreeningComment(@Path("id") workId: Long, @Body form: CommentDraft): ApiEnvelope<CreatedDto>
+    suspend fun addScreeningComment(@Path("id") workId: Long, @Body form: CommentDraft, @Query("type") type: String? = null): ApiEnvelope<CreatedDto>
 
     @PUT("api/me/works/{id}/comments/{comment}/like")
-    suspend fun screeningLike(@Path("id") workId: Long, @Path("comment") comment: Long, @Body body: CommentLikeDto): ApiEnvelope<ReactionDto>
+    suspend fun screeningLike(@Path("id") workId: Long, @Path("comment") comment: Long, @Body body: CommentLikeDto, @Query("type") type: String? = null): ApiEnvelope<ReactionDto>
 
     @GET("api/me/collection")
     suspend fun collection(): ApiEnvelope<List<SavedWorkDto>>

@@ -10,7 +10,7 @@ import kotlinx.coroutines.Job
 import kotlinx.coroutines.flow.*
 import kotlinx.coroutines.launch
 
-class CommunityViewModel(private val container: AppContainer, private val workId: Long?) : ViewModel() {
+class CommunityViewModel(private val container: AppContainer) : ViewModel() {
     data class State(
         val base: String = "",
         val topic: Topic? = null,
@@ -53,7 +53,7 @@ class CommunityViewModel(private val container: AppContainer, private val workId
         }
         request = viewModelScope.launch {
             val result = container.readerRepository.posts(current.base, if (reset) 1 else current.page + 1,
-                current.topic, current.hot, workId)
+                current.topic, current.hot, null)
             _state.update { state ->
                 when (result) {
                     is Outcome.Ok -> state.copy(items = (state.items + result.value.items).distinctBy { it.id },
@@ -65,6 +65,6 @@ class CommunityViewModel(private val container: AppContainer, private val workId
     }
 
     companion object {
-        fun factory(container: AppContainer, workId: Long?) = viewModelFactory { initializer { CommunityViewModel(container, workId) } }
+        fun factory(container: AppContainer) = viewModelFactory { initializer { CommunityViewModel(container) } }
     }
 }

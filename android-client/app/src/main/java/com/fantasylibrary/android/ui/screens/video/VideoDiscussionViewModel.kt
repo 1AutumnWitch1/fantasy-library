@@ -20,15 +20,15 @@ class VideoDiscussionViewModel(private val container: AppContainer) : ViewModel(
         val replies: Map<Long, Replies> = emptyMap(), val error: Failure? = null,
         val sending: Boolean = false, val writeError: Failure? = null, val likesPending: Set<Long> = emptySet())
 
-    private data class Watch(val base: String, val work: Long, val member: Boolean)
+    private data class Watch(val base: String, val work: Long, val member: Boolean, val type: String?)
     private val _state = MutableStateFlow(State())
     val state = _state.asStateFlow()
     private var watch: Watch? = null
     private var reads: Job? = null
     private val repository get() = container.readerRepository
 
-    fun load(base: String, work: Long, member: Boolean) {
-        val next = Watch(base, work, member)
+    fun load(base: String, work: Long, member: Boolean, type: String? = null) {
+        val next = Watch(base, work, member, type)
         if (base.isBlank() || work <= 0 || next == watch) return
         reads?.cancel()
         watch = next
@@ -43,7 +43,7 @@ class VideoDiscussionViewModel(private val container: AppContainer) : ViewModel(
         val page = prior.page + 1
         _state.update { it.copy(loading = true, error = null) }
         reads = viewModelScope.launch {
-            val response = repository.screeningThreads(current.base, current.work, page, current.member)
+            val response = repository.screeningThreads(current.base, current.work, page, current.member, current.type)
             if (watch !== current) return@launch
             _state.update {
                 when (response) {
@@ -62,7 +62,7 @@ class VideoDiscussionViewModel(private val container: AppContainer) : ViewModel(
         if (before.loading || !before.more) return
         _state.update { it.copy(replies = it.replies + (root to before.copy(loading = true, error = null))) }
         viewModelScope.launch {
-            val result = repository.screeningReplies(current.base, current.work, root, before.page + 1, current.member)
+            val result = repository.screeningReplies(current.base, current.work, root, before.page + 1, current.member, current.type)
             if (watch !== current) return@launch
             _state.update { state ->
                 val next = when (result) {
@@ -80,7 +80,7 @@ class VideoDiscussionViewModel(private val container: AppContainer) : ViewModel(
         if (!current.member || body.isBlank() || _state.value.sending) return
         _state.update { it.copy(sending = true, writeError = null) }
         viewModelScope.launch {
-            val result = repository.screeningComment(current.base, current.work, CommentDraft(body.trim(), parent))
+            val result = repository.screeningComment(current.base, current.work, CommentDraft(body.trim(), parent), current.type)
             if (watch !== current) return@launch
             when (result) {
                 is Outcome.Ok -> {
@@ -100,7 +100,7 @@ class VideoDiscussionViewModel(private val container: AppContainer) : ViewModel(
         if (!current.member || comment.removed || comment.id in _state.value.likesPending) return
         _state.update { it.copy(likesPending = it.likesPending + comment.id, writeError = null) }
         viewModelScope.launch {
-            val result = repository.screeningLike(current.base, current.work, comment.id, !comment.liked)
+            val result = repository.screeningLike(current.base, current.work, comment.id, !comment.liked, current.type)
             if (watch !== current) return@launch
             _state.update { state ->
                 val next = state.copy(likesPending = state.likesPending - comment.id)

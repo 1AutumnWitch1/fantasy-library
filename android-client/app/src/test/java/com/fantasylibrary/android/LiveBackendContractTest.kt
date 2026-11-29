@@ -2,8 +2,16 @@ package com.fantasylibrary.android
 
 import com.fantasylibrary.android.data.network.AnimeItemDto
 import com.fantasylibrary.android.data.network.ApiEnvelope
+import com.fantasylibrary.android.data.network.CommentDraft
+import com.fantasylibrary.android.data.network.CommentLikeDto
 import com.fantasylibrary.android.data.network.EpisodeDto
 import com.fantasylibrary.android.data.network.HealthDto
+import com.fantasylibrary.android.data.network.FantasyApi
+import com.fantasylibrary.android.data.network.GameItemDto
+import com.jakewharton.retrofit2.converter.kotlinx.serialization.asConverterFactory
+import kotlinx.coroutines.runBlocking
+import retrofit2.HttpException
+import retrofit2.Retrofit
 import com.fantasylibrary.android.data.network.PageDto
 import kotlinx.serialization.json.Json
 import okhttp3.MediaType.Companion.toMediaType
@@ -11,6 +19,8 @@ import okhttp3.OkHttpClient
 import okhttp3.Request
 import okhttp3.RequestBody.Companion.toRequestBody
 import okhttp3.Response
+import okhttp3.Protocol
+import okhttp3.ResponseBody.Companion.toResponseBody
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertTrue
@@ -115,6 +125,69 @@ class LiveBackendContractTest {
             }
         }
         assertTrue("所有动漫都没有播放源，无法验证视频链路", found)
+    }
+
+    @Test
+    fun gameCommentRequestsKeepTheWorkTypeAcrossAllOperations() {
+        val requests = mutableListOf<Request>()
+        val api = Retrofit.Builder().baseUrl("http://localhost/")
+            .client(OkHttpClient.Builder().addInterceptor { chain ->
+                requests += chain.request()
+                Response.Builder().request(chain.request()).protocol(Protocol.HTTP_1_1)
+                    .code(200).message("OK")
+                    .body("""{"code":"OK"}""".toResponseBody("application/json".toMediaType()))
+                    .build()
+            }.build())
+            .addConverterFactory(json.asConverterFactory("application/json".toMediaType()))
+            .build().create(FantasyApi::class.java)
+        runBlocking {
+            api.screeningThreads(42, 1, "GAME")
+            api.memberScreeningThreads(42, 1, "GAME")
+            api.screeningReplies(42, 7, 1, "GAME")
+            api.memberScreeningReplies(42, 7, 1, "GAME")
+            api.addScreeningComment(42, CommentDraft("测试回复", 7), "GAME")
+            api.screeningLike(42, 7, CommentLikeDto(true), "GAME")
+            api.screeningThreads(83, 1)
+        }
+        val expected = listOf(
+            "GET /api/works/42/comment-threads",
+            "GET /api/me/works/42/comment-threads",
+            "GET /api/works/42/comments/7/replies",
+            "GET /api/me/works/42/comments/7/replies",
+            "POST /api/me/works/42/comments",
+            "PUT /api/me/works/42/comments/7/like",
+        )
+        assertEquals(expected, requests.take(6).map { "${it.method} ${it.url.encodedPath}" })
+        assertTrue(requests.take(6).all { it.url.queryParameter("type") == "GAME" })
+        assertEquals(null, requests.last().url.queryParameter("type"))
+    }
+
+    @Test
+    fun commentApiSeparatesGamesAndAnime() {
+        assumeTrue(enabled)
+        val games = get("/api/games?page=1&size=2").use { response ->
+            assertEquals(200, response.code)
+            json.decodeFromString<ApiEnvelope<PageDto<GameItemDto>>>(jsonBody(response)).data!!.items
+        }
+        val anime = get("/api/anime?page=1&size=1").use { response ->
+            assertEquals(200, response.code)
+            json.decodeFromString<ApiEnvelope<PageDto<AnimeItemDto>>>(jsonBody(response)).data!!.items.first()
+        }
+        val api = Retrofit.Builder().baseUrl("$baseUrl/").client(client)
+            .addConverterFactory(json.asConverterFactory("application/json".toMediaType()))
+            .build().create(FantasyApi::class.java)
+        runBlocking {
+            val first = games.first().work.id
+            val second = games[1].work.id
+            val gameComments = api.screeningThreads(first, 1, "GAME").data!!
+            val otherComments = api.screeningThreads(second, 1, "GAME").data!!
+            val animeComments = api.screeningThreads(anime.work.id, 1).data!!
+            val gameCommentIds = gameComments.items.map { it.comment.id }.toSet()
+            assertTrue(gameCommentIds.intersect(otherComments.items.map { it.comment.id }.toSet()).isEmpty())
+            assertTrue(gameCommentIds.intersect(animeComments.items.map { it.comment.id }.toSet()).isEmpty())
+            assertEquals(404, (runCatching { api.screeningThreads(first, 1) }.exceptionOrNull() as? HttpException)?.code())
+            assertEquals(404, (runCatching { api.screeningThreads(anime.work.id, 1, "GAME") }.exceptionOrNull() as? HttpException)?.code())
+        }
     }
 
     @Test

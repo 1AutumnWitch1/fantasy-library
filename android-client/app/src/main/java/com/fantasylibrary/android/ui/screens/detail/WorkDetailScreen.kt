@@ -3,6 +3,7 @@ package com.fantasylibrary.android.ui.screens.detail
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyRow
+import androidx.compose.foundation.lazy.LazyListScope
 import androidx.compose.foundation.lazy.items
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
@@ -15,7 +16,10 @@ import androidx.compose.ui.unit.dp
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.compose.LifecycleEventEffect
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import androidx.lifecycle.viewmodel.compose.viewModel
 import com.fantasylibrary.android.data.network.*
+import com.fantasylibrary.android.ui.screens.video.VideoDiscussionViewModel
+import com.fantasylibrary.android.ui.screens.video.WorkDiscussion
 import com.fantasylibrary.android.ui.screens.video.formatClock
 import java.time.OffsetDateTime
 import java.time.ZoneId
@@ -26,7 +30,7 @@ import com.fantasylibrary.android.ui.screens.catalog.CatalogMapper
 
 @Composable
 fun WorkDetailScreen(viewModel: WorkDetailViewModel, container: AppContainer, onBack: () -> Unit, onLogin: () -> Unit,
-    onPlayAnime: (Long) -> Unit, onDiscussion: (Long) -> Unit,
+    onPlayAnime: (Long) -> Unit, profile: ProfileDto?,
 ) {
     val state by viewModel.state.collectAsStateWithLifecycle()
     val detail = state.detail
@@ -58,8 +62,7 @@ fun WorkDetailScreen(viewModel: WorkDetailViewModel, container: AppContainer, on
                     it.edition == "EPISODE" && it.number == latest.episodeNo && it.sources.isNotEmpty()
                 }
                 val playLabel = if (resume) "继续观看" else if (latest == null) "开始观看" else "观看分集"
-                LazyColumn(Modifier.fillMaxSize(), verticalArrangement = Arrangement.spacedBy(10.dp),
-                    contentPadding = PaddingValues(16.dp)) {
+                val dossier: LazyListScope.() -> Unit = {
                     item {
                         PaperTile(Modifier.fillMaxWidth()) {
                             Row(Modifier.padding(12.dp), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
@@ -132,7 +135,6 @@ fun WorkDetailScreen(viewModel: WorkDetailViewModel, container: AppContainer, on
                         }
                     }
                     if (!state.isAnime) item { DownloadActions(container, state.baseUrl, work.id) }
-                    item { PageButton("查看作品讨论", { onDiscussion(work.id) }) }
                     val gallery = state.gallery.filter { it.ok }.distinctBy { it.resolved }
                     if (gallery.isNotEmpty()) item {
                         Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
@@ -144,6 +146,26 @@ fun WorkDetailScreen(viewModel: WorkDetailViewModel, container: AppContainer, on
                             }
                         }
                     }
+                }
+                if (detail.game != null) {
+                    val discussion: VideoDiscussionViewModel = viewModel(factory = VideoDiscussionViewModel.factory(container))
+                    val comments by discussion.state.collectAsStateWithLifecycle()
+                    WorkDiscussion(discussion, comments.takeIf { it.workId == work.id } ?: VideoDiscussionViewModel.State(),
+                        work.id, state.baseUrl, container.apiClient.allowCleartext, session.signedIn, onLogin,
+                        game = true, avatarKey = profile?.avatarKey, displayName = session.displayName,
+                    ) { commentItems, composer ->
+                        Column(Modifier.fillMaxSize()) {
+                            LazyColumn(Modifier.weight(1f).fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(10.dp),
+                                contentPadding = PaddingValues(16.dp)) {
+                                dossier()
+                                commentItems()
+                            }
+                            composer()
+                        }
+                    }
+                } else {
+                    LazyColumn(Modifier.fillMaxSize(), verticalArrangement = Arrangement.spacedBy(10.dp),
+                        contentPadding = PaddingValues(16.dp), content = dossier)
                 }
             }
         }

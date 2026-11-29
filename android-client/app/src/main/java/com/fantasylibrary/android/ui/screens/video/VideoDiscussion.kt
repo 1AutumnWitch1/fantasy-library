@@ -4,6 +4,7 @@ import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.LazyListScope
 import androidx.compose.foundation.lazy.LazyListState
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -20,11 +21,27 @@ import com.fantasylibrary.android.ui.components.*
 fun VideoDiscussion(viewModel: VideoDiscussionViewModel, state: VideoDiscussionViewModel.State,
     work: Long, base: String, cleartext: Boolean, signedIn: Boolean, list: LazyListState, onLogin: () -> Unit,
 ) {
+    WorkDiscussion(viewModel, state, work, base, cleartext, signedIn, onLogin) { comments, composer ->
+        Column(Modifier.fillMaxSize()) {
+            LazyColumn(Modifier.weight(1f).fillMaxWidth(), state = list, contentPadding = PaddingValues(14.dp),
+                verticalArrangement = Arrangement.spacedBy(10.dp), content = comments)
+            composer()
+        }
+    }
+}
+
+@Composable
+fun WorkDiscussion(
+    viewModel: VideoDiscussionViewModel, state: VideoDiscussionViewModel.State,
+    work: Long, base: String, cleartext: Boolean, signedIn: Boolean, onLogin: () -> Unit,
+    game: Boolean = false, avatarKey: String? = null, displayName: String = "",
+    content: @Composable (LazyListScope.() -> Unit, @Composable () -> Unit) -> Unit,
+) {
     var editor by rememberSaveable(work) { mutableStateOf(false) }
     var parent by rememberSaveable(work) { mutableStateOf<Long?>(null) }
     var replyName by rememberSaveable(work) { mutableStateOf("") }
     var draft by rememberSaveable(work) { mutableStateOf("") }
-    LaunchedEffect(base, work, signedIn) { viewModel.load(base, work, signedIn) }
+    LaunchedEffect(base, work, signedIn, game) { viewModel.load(base, work, signedIn, if (game) "GAME" else null) }
 
     val reply: (ScreeningCommentDto?) -> Unit = { target ->
         if (!signedIn) onLogin()
@@ -37,47 +54,53 @@ fun VideoDiscussion(viewModel: VideoDiscussionViewModel, state: VideoDiscussionV
     }
     val like: (ScreeningCommentDto) -> Unit = { if (signedIn) viewModel.like(it) else onLogin() }
 
-    Column(Modifier.fillMaxSize()) {
-        LazyColumn(Modifier.weight(1f).fillMaxWidth(), state = list, contentPadding = PaddingValues(14.dp),
-            verticalArrangement = Arrangement.spacedBy(10.dp)) {
-            item {
-                ScrollHeading("番剧评论" + (state.total?.let { " · $it" } ?: ""),
-                    "按最新排序 · 同一番剧的各集共享讨论")
-            }
-            items(state.threads, key = { it.comment.id }) { thread ->
-                val root = thread.comment.id
-                val loaded = state.replies[root]
-                val replies = loaded?.items?.takeIf { it.isNotEmpty() } ?: thread.replies
-                Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                    CommentLine(thread.comment, base, cleartext, thread.comment.id in state.likesPending, reply, like)
-                    if (replies.isNotEmpty() || thread.comment.replyCount > 0) {
-                        Column(Modifier.padding(start = 39.dp).fillMaxWidth()
-                            .background(PageCard, RoundedCornerShape(8.dp)).padding(8.dp)) {
-                            replies.forEach { comment ->
-                                CommentLine(comment, base, cleartext, comment.id in state.likesPending, reply, like)
-                            }
-                            if (loaded?.loading == true) Text("正在加载回复…", color = PageMuted)
-                            else if (loaded?.error != null) PageButton("重试读取回复", { viewModel.moreReplies(root) })
-                            else if (loaded?.more == true || (loaded == null && thread.comment.replyCount > replies.size)) {
-                                PageButton("查看回复 · ${thread.comment.replyCount}", { viewModel.moreReplies(root) })
-                            }
+    val comments: LazyListScope.() -> Unit = {
+        item {
+            ScrollHeading(
+                (if (game) "游戏评论" else "番剧评论") + (state.total?.let { " · $it" } ?: ""),
+                if (game) "按最新排序" else "按最新排序 · 同一番剧的各集共享讨论",
+            )
+        }
+        items(state.threads, key = { it.comment.id }) { thread ->
+            val root = thread.comment.id
+            val loaded = state.replies[root]
+            val replies = loaded?.items?.takeIf { it.isNotEmpty() } ?: thread.replies
+            Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                CommentLine(thread.comment, base, cleartext, thread.comment.id in state.likesPending, reply, like)
+                if (replies.isNotEmpty() || thread.comment.replyCount > 0) {
+                    Column(Modifier.padding(start = 39.dp).fillMaxWidth()
+                        .background(PageCard, RoundedCornerShape(8.dp)).padding(8.dp)) {
+                        replies.forEach { comment ->
+                            CommentLine(comment, base, cleartext, comment.id in state.likesPending, reply, like)
+                        }
+                        if (loaded?.loading == true) Text("正在加载回复…", color = PageMuted)
+                        else if (loaded?.error != null) PageButton("重试读取回复", { viewModel.moreReplies(root) })
+                        else if (loaded?.more == true || (loaded == null && thread.comment.replyCount > replies.size)) {
+                            PageButton("查看回复 · ${thread.comment.replyCount}", { viewModel.moreReplies(root) })
                         }
                     }
-                    HorizontalDivider(color = PageLine.copy(alpha = .34f))
                 }
+                HorizontalDivider(color = PageLine.copy(alpha = .34f))
             }
-            if (state.error != null) item { PageStatus(state.error.readerMessage(), action = viewModel::loadPage) }
-            else if (state.loading) item { PageStatus("正在翻阅评论…", busy = true) }
-            else if (state.total == 0L) item { PageStatus("暂时没有评论。") }
-            else if (state.page > 0 && state.more) item { PageButton("加载更多评论", viewModel::loadPage) }
-            if (!editor && state.writeError != null) item { PageStatus(state.writeError.readerMessage()) }
         }
+        if (state.error != null) item { PageStatus(state.error.readerMessage(), action = viewModel::loadPage) }
+        else if (state.loading) item { PageStatus("正在翻阅评论…", busy = true) }
+        else if (state.total == 0L) item { PageStatus("暂时没有评论。") }
+        else if (state.page > 0 && state.more) item { PageButton("加载更多评论", viewModel::loadPage) }
+        if (!editor && state.writeError != null) item { PageStatus(state.writeError.readerMessage()) }
+    }
+    val hint = if (game) "写下你的评论……" else "写下你的评论"
+    content(comments) {
         Row(Modifier.fillMaxWidth().background(PageCard).padding(horizontal = 12.dp, vertical = 2.dp),
             verticalAlignment = Alignment.CenterVertically) {
-            Surface(onClick = { reply(null) }, modifier = Modifier.fillMaxWidth().padding(vertical = 5.dp),
+            if (game && signedIn) {
+                ReaderAvatar(avatarKey, base, cleartext, displayName)
+                Spacer(Modifier.width(8.dp))
+            }
+            Surface(onClick = { reply(null) }, modifier = Modifier.weight(1f).padding(vertical = 5.dp),
                 color = PagePaper, border = BorderStroke(1.dp, PageLine), shape = RoundedCornerShape(24.dp)) {
                 Box(Modifier.heightIn(min = 46.dp).padding(horizontal = 14.dp), contentAlignment = Alignment.CenterStart) {
-                    Text(if (signedIn) "写下你的评论" else "登录后发表评论", color = PageMuted,
+                    Text(if (signedIn) hint else "登录后发表评论", color = PageMuted,
                         style = MaterialTheme.typography.bodyMedium)
                 }
             }
@@ -92,7 +115,7 @@ fun VideoDiscussion(viewModel: VideoDiscussionViewModel, state: VideoDiscussionV
             title = { Text(if (replyName.isBlank()) "发表评论" else "回复 $replyName") },
             text = {
                 Column(verticalArrangement = Arrangement.spacedBy(7.dp)) {
-                    PageField(draft, { draft = it.take(900) }, "评论内容", Modifier.fillMaxWidth(), singleLine = false)
+                    PageField(draft, { draft = it.take(900) }, if (game) hint else "评论内容", Modifier.fillMaxWidth(), singleLine = false)
                     state.writeError?.let { Text(it.readerMessage(), color = PageMuted) }
                 }
             },

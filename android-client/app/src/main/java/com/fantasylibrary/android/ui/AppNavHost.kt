@@ -50,7 +50,7 @@ import com.fantasylibrary.android.ui.screens.video.VideoViewModel
 private const val Home = "home"
 private const val Shelf = "personal?history={history}"
 private const val Login = "login?profile={profile}"
-private const val Community = "community?workId={workId}"
+private const val Community = "community"
 private val scrollDestinations = LibraryScroll.entries.map { when (it) { LibraryScroll.Community -> Community; LibraryScroll.Personal -> Shelf; else -> it.route } }.toSet()
 
 @Composable
@@ -103,9 +103,8 @@ fun AppNavHost(container: AppContainer) {
             val vm: CatalogViewModel = viewModel(factory = CatalogViewModel.factory(container, CatalogKind.GAME))
             GameScreen(vm, back, work, settings)
         }
-        composable(Community, deepLinks = scrollLinks("community"), arguments = listOf(navArgument("workId") { type = NavType.LongType; defaultValue = -1L })) { entry ->
-            val workId = entry.arguments?.getLong("workId")?.takeIf { it > 0 }
-            val vm: CommunityViewModel = viewModel(factory = CommunityViewModel.factory(container, workId))
+        composable(Community, deepLinks = scrollLinks("community")) { entry ->
+            val vm: CommunityViewModel = viewModel(factory = CommunityViewModel.factory(container))
             val refresh by entry.savedStateHandle.getStateFlow("post-published", false).collectAsStateWithLifecycle()
             LaunchedEffect(refresh) {
                 if (refresh) {
@@ -150,7 +149,7 @@ fun AppNavHost(container: AppContainer) {
             val vm: WorkDetailViewModel = viewModel(factory = WorkDetailViewModel.factory(container, id))
             WorkDetailScreen(vm, container, back, login,
                 onPlayAnime = { nav.open("video/$it") },
-                onDiscussion = { nav.open("community?workId=$it") },
+                profile = identity.profile,
             )
         }
         composable("video/{id}", arguments = listOf(navArgument("id") { type = NavType.LongType })) { entry ->
