@@ -241,10 +241,10 @@ button {
 }
 
 [data-layout='single'] {
-  .reader-shell { height: max(31rem, calc(100svh - 2 * var(--reader-inset-block) - env(safe-area-inset-bottom, 0px))); }
+  .reader-shell { height: max(26rem, calc(100svh - 2 * var(--reader-inset-block) - env(safe-area-inset-bottom, 0px))); }
   .reader-spread {
     width: 100%;
-    max-width: 35rem;
+    max-width: 42rem;
     height: 100%;
     grid-template: auto minmax(0, 1fr) / minmax(0, 1fr);
     gap: .36rem;

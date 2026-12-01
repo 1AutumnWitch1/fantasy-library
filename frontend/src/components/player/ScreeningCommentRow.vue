@@ -3,10 +3,11 @@ import { computed, ref, shallowRef, watch } from 'vue'
 import { accountError, needsLogin } from '../../api/account'
 import { dateLabel, likeScreeningComment, type Reaction, type ScreeningComment } from '../../api/community'
 import { useAccountStore } from '../../stores/account'
+import MentionText from '../community/MentionText.vue'
 import AuthorAvatar from '../community/AuthorAvatar.vue'
 import ReportContent from '../community/ReportContent.vue'
 
-const props = defineProps<{ comment: ScreeningComment; workId: number; game?: boolean; loginTo: { name: string; query: { next: string } } }>()
+const props = defineProps<{ comment: ScreeningComment; highlighted?: boolean; workId: number; game?: boolean; loginTo: { name: string; query: { next: string } } }>()
 const emit = defineEmits<{ reply: [comment: ScreeningComment] }>()
 const account = useAccountStore()
 const changed = shallowRef<Reaction>()
@@ -33,17 +34,17 @@ async function like() {
 
 <template>
   <p v-if="comment.removed" class="removed-comment">这条评论已移除</p>
-  <div v-else class="comment-line">
+  <div v-else :id="'work-comment-' + comment.id" class="comment-line" :class="{ 'notice-highlight': highlighted }">
     <AuthorAvatar :avatar-key="comment.avatarKey" />
     <div class="comment-text">
       <div class="comment-message">
         <strong>{{ comment.authorName }}</strong>
         <template v-if="comment.rootId !== null">
           <span v-if="comment.parentId !== comment.rootId" class="reply-recipient">回复 {{ comment.replyTo || '已移除的评论' }}</span>
-          <p>{{ comment.body }}</p>
+          <p><MentionText :text="comment.body ?? ''" :mentions="comment.mentions" /></p>
         </template>
       </div>
-      <p v-if="comment.rootId === null" class="comment-body">{{ comment.body }}</p>
+      <p v-if="comment.rootId === null" class="comment-body"><MentionText :text="comment.body ?? ''" :mentions="comment.mentions" /></p>
       <div class="comment-tools">
         <time :datetime="comment.createdAt">{{ dateLabel(comment.createdAt) }}</time>
         <template v-if="account.profile">

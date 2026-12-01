@@ -4,6 +4,7 @@ import { useRoute, useRouter } from 'vue-router'
 import { useAccountStore } from '../stores/account'
 import { useViewingProgress } from '../player/useViewingProgress'
 import { useRelatedScreenings } from '../player/useRelatedScreenings'
+import { inboxLink } from '../api/personal'
 import { readId } from '../api/community'
 import { episodeLabel, groupPlayback, timeLabel, type Episode, type PlaybackSource } from '../api/playback'
 import { useWorkScreen } from '../player/useWorkScreen'
@@ -63,7 +64,7 @@ const poster = computed(() => detail.value?.images.find(image => image.kind === 
 const detailsLink = computed(() => ({ name: 'work-detail', params: { id: route.params.id }, query: { from: route.query.from } }))
 const originLink = computed(() => new URL(router.resolve({
   name: 'work-watch', params: route.params,
-  query: { ...route.query, episode: episode.value && String(episode.value.id) },
+  query: { from: route.query.notice ? undefined : route.query.from, episode: episode.value && String(episode.value.id) },
 }).href, location.origin).href)
 const episodeTitle = computed(() => {
   const current = episode.value
@@ -154,7 +155,8 @@ async function share() {
     <div class="screening-wrap">
       <header class="screening-heading">
         <nav class="screening-path" aria-label="播放页导航">
-          <RouterLink :to="detailsLink">‹ 返回作品详情</RouterLink>
+          <RouterLink v-if="route.query.notice" :to="inboxLink">‹ 返回消息中心</RouterLink>
+          <RouterLink v-else :to="detailsLink">‹ 返回作品详情</RouterLink>
           <span aria-hidden="true">/</span>
           <span aria-current="page">放映室</span>
         </nav>

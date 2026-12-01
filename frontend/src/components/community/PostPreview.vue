@@ -8,9 +8,9 @@ defineProps<{ post: Post; interactive: boolean; compact?: boolean; workId?: numb
 <template>
   <article class="post-preview" :class="{ 'post-preview--compact': compact }">
     <div class="preview-heading">
-      <div v-if="!compact" class="preview-labels">
+      <div class="preview-labels">
         <p class="preview-topic">{{ topics[post.topic] }}</p>
-        <time :datetime="post.createdAt">{{ dateLabel(post.createdAt) }}</time>
+        <span v-if="post.workTitle && !compact" class="preview-work" :title="post.workTitle">{{ post.workTitle }}</span>
       </div>
       <h4>
         <RouterLink v-if="interactive" :to="{ name: 'community-post', params: { id: post.id },
@@ -26,6 +26,7 @@ defineProps<{ post: Post; interactive: boolean; compact?: boolean; workId?: numb
       <div class="preview-author" :title="post.authorName">
         <AuthorAvatar :avatar-key="post.avatarKey" />
         <span>{{ post.authorName }}</span>
+        <time :datetime="post.createdAt">{{ dateLabel(post.createdAt) }}</time>
       </div>
       <div class="preview-counts">
         <span>{{ post.viewCount }} 浏览</span>
@@ -40,19 +41,22 @@ defineProps<{ post: Post; interactive: boolean; compact?: boolean; workId?: numb
 .post-preview {
   position: relative;
   display: grid;
-  gap: 0.3rem;
+  gap: .4rem;
   min-width: 0;
-  padding: 0.65rem 0.78rem;
-  border: 1px solid #95734678;
-  border-left: 3px solid var(--brass-frame);
-  border-radius: 0.22rem;
-  box-shadow: 0 1px 4px #78502d1a, inset 0 1px #fcf0c780;
+  padding: var(--book-card-pad);
+  border: var(--book-card-border);
+  border-inline-start: .17rem solid var(--brass-frame);
+  border-radius: var(--book-card-radius);
+  box-shadow: var(--book-card-shadow);
   background: var(--paper-card);
+  transition: background-color 150ms ease, border-color 150ms ease;
+
+  &:has(a:is(:hover, :focus-visible)) { background: var(--book-card-hover); border-color: var(--brass-frame); }
 }
 
 .preview-heading { min-width: 0; }
 .preview-heading h4 {
-  font-size: clamp(0.98rem, 1.35vw, 1.35rem);
+  font-size: clamp(1rem, 1.55vw, 1.38rem);
   line-height: 1.26;
   min-width: 0;
 }
@@ -69,8 +73,9 @@ defineProps<{ post: Post; interactive: boolean; compact?: boolean; workId?: numb
 .preview-heading a:hover { text-decoration: underline; text-underline-offset: 0.17em; }
 .preview-heading a:focus-visible { outline: 2px solid #806238; outline-offset: 2px; }
 
-.preview-labels { display: flex; justify-content: space-between; align-items: center; gap: 0.3rem; margin-bottom: 0.12rem; }
-.preview-topic { margin: 0; color: #78542f; font-size: 0.78rem; font-weight: 600; }
+.preview-labels { display: flex; align-items: center; gap: .35rem; min-width: 0; margin-bottom: .28rem; }
+.preview-topic { flex: none; margin: 0; padding: .05rem .38rem; border-radius: .8rem; background: #d5d5ab87; color: var(--pine); font-size: .74rem; font-weight: 650; }
+.preview-work { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--paper-muted); font-size: .77rem; }
 
 .preview-excerpt {
   display: flex;
@@ -84,28 +89,34 @@ defineProps<{ post: Post; interactive: boolean; compact?: boolean; workId?: numb
 }
 
 .preview-footer, .preview-author, .preview-counts { display: flex; align-items: center; min-width: 0; }
-.preview-footer { justify-content: space-between; flex-wrap: wrap; gap: 0.28rem 0.55rem; font-size: 0.82rem; }
-.preview-author { gap: 0.38rem; color: var(--paper-ink); font-weight: 600; }
-.preview-author > span:last-child { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.preview-footer { justify-content: space-between; flex-wrap: wrap; gap: .28rem .55rem; padding-top: .25rem; border-top: 1px solid var(--paper-line); font-size: .82rem; }
+.preview-author { gap: .38rem; color: var(--paper-ink); font-weight: 600; }
+.preview-author > span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.preview-author time { flex: none; font-weight: 400; }
 .preview-counts { gap: 0.24rem 0.55rem; flex-wrap: wrap; color: var(--paper-muted); }
 .preview-counts span { white-space: nowrap; }
 time { font-size: 0.74rem; color: var(--paper-muted); }
 
 .post-preview--compact {
   background: #f3e2b270;
-  padding: 0.5rem 0.62rem;
-  border-left: 3px solid var(--pine);
+  padding: .48rem .62rem;
+  border-inline-start-color: var(--pine);
   h4 { font-size: clamp(0.88rem, 1.15vw, 1.18rem); }
   .preview-excerpt p { -webkit-line-clamp: 1; }
 }
 
 @media (max-width: 46rem) {
-  .post-preview, .post-preview--compact { padding: 0.5rem 0.55rem; gap: 0.24rem; }
-  .preview-heading h4 { font-size: clamp(0.95rem, 3.6vw, 1.1rem); }
-  .preview-footer { font-size: 0.78rem; }
-  .preview-author :deep(.author-avatar) { width: 1.4rem; font-size: 0.7rem; }
-  .preview-excerpt img, time { display: none; }
-  .preview-counts { gap: 0.2rem 0.45rem; }
-  .preview-topic { font-size: 0.72rem; }
+  .post-preview, .post-preview--compact { padding: .5rem .55rem; gap: .3rem; }
+  .preview-heading h4 { font-size: clamp(.95rem, 3.6vw, 1.1rem); }
+  .preview-footer { font-size: .78rem; }
+  .preview-author :deep(.author-avatar) { width: 1.4rem; font-size: .7rem; }
+  .preview-counts { gap: .2rem .45rem; }
+  .preview-topic { font-size: .72rem; }
 }
+
+@media (max-width: 26rem) {
+  .preview-excerpt img { width: 3rem; }
+}
+
+@media (prefers-reduced-motion: reduce) { .post-preview { transition: none; } }
 </style>

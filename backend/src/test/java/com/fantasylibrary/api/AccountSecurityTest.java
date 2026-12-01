@@ -40,6 +40,8 @@ class AccountSecurityTest {
     void privateLibraryRequiresAnAccountAndProtectsReadReceipts() throws Exception {
         mvc.perform(get("/api/me/reading-history").param("userId", "1")).andExpect(status().isUnauthorized());
         mvc.perform(get("/api/me/inbox")).andExpect(status().isUnauthorized());
+        mvc.perform(get("/api/me/inbox/unread")).andExpect(status().isUnauthorized());
+        mvc.perform(get("/api/me/mentions")).andExpect(status().isUnauthorized());
         mvc.perform(put("/api/me/inbox/1/read")).andExpect(status().isForbidden());
         mvc.perform(put("/api/me/inbox/read")).andExpect(status().isForbidden());
     }

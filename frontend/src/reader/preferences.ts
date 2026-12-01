@@ -1,5 +1,5 @@
 export type MotionPreference = 'auto' | 'full' | 'simple'
-export const compactReaderQuery = '(max-width: 46rem)'
+export const compactReaderQuery = '(max-width: 58rem)'
 export const reducedMotionQuery = '(prefers-reduced-motion: reduce)'
 
 export function simplifyReader(setting: MotionPreference, system: boolean, single: boolean, lightweight: boolean) {

@@ -41,8 +41,8 @@ button {
   &:focus-visible { outline: 2px solid #f4d4a2; outline-offset: 2px; }
 }
 
-@media (max-width: 46rem) {
+@media (max-width: 58rem) {
   .recommendation-filter { justify-self: stretch; }
-  button { flex: 1; min-height: 2.1rem; font-size: .82rem; }
+  button { flex: 1; min-height: 2.45rem; font-size: .86rem; }
 }
 </style>

@@ -13,42 +13,65 @@
     OFFSET #{offset} ROWS FETCH NEXT #{size} ROWS ONLY
   </select>
 
-  <sql id="visibleNotices">
+  <sql id="noticeSource">
     FROM fl_inbox_notice n
-    JOIN fl_forum_post p ON p.id = n.post_id AND p.state = 'VISIBLE'
-    LEFT JOIN fl_forum_comment c ON c.id = n.comment_id AND c.state = 'VISIBLE'
     WHERE n.recipient_id = #{userId}
-    AND (p.screening_thread = 0 OR EXISTS (SELECT 1 FROM fl_work w WHERE w.id = p.work_id AND w.is_listed = 1))
-    AND (p.screening_thread = 1 OR EXISTS (SELECT 1 FROM fl_community_setting WHERE id = 1 AND is_open = 1))
-    AND (
-      (n.kind = 'POST_LIKE' AND EXISTS (
+    AND (n.kind != 'POST_LIKE' OR EXISTS (
         SELECT 1 FROM fl_forum_like l WHERE l.post_id = n.post_id AND l.user_id = n.actor_id
-      ))
-      OR (c.id IS NOT NULL AND (n.kind = 'POST_COMMENT' OR EXISTS (
-        SELECT 1 FROM fl_forum_comment parent WHERE parent.id = c.parent_id AND parent.state = 'VISIBLE'
-      )))
-    )
+    ))
+    AND (n.kind != 'COMMENT_LIKE' OR EXISTS (
+        SELECT 1 FROM fl_screening_comment_like l WHERE l.comment_id = n.comment_id AND l.user_id = n.actor_id
+    ))
+    <choose>
+      <when test="category.name() == 'MENTION'">AND n.kind = 'MENTION'</when>
+      <when test="category.name() == 'REPLY'">AND n.kind IN ('POST_COMMENT', 'COMMENT_REPLY')</when>
+      <when test="category.name() == 'LIKE'">AND n.kind IN ('POST_LIKE', 'COMMENT_LIKE')</when>
+      <when test="category.name() == 'SYSTEM'">AND n.kind = 'SYSTEM'</when>
+    </choose>
   </sql>
 
   <select id="countNotices" resultType="long">
-    SELECT COUNT(*) <include refid="visibleNotices"/>
+    SELECT COUNT(*) <include refid="noticeSource"/>
     <if test="unreadOnly">AND n.read_at IS NULL</if>
   </select>
 
   <select id="notices" resultType="com.fantasylibrary.personal.PersonalModels$Notice">
-    SELECT feed.id, feed.kind, a.display_name AS actor_name, a.avatar_key, feed.post_id, feed.title AS post_title, feed.screening_work_id,
-           SUBSTR(feed.body, 1, 180) AS excerpt,
-           TO_CHAR(feed.created_at AT TIME ZONE 'UTC', 'YYYY-MM-DD"T"HH24:MI:SS"Z"') AS created_at,
-           CASE WHEN feed.read_at IS NULL THEN 0 ELSE 1 END AS "READ"
-    FROM fl_account a JOIN (
-      SELECT n.id, n.actor_id, n.kind, n.post_id, p.title,
-             CASE WHEN p.screening_thread = 1 THEN p.work_id END AS screening_work_id,
-             c.body, n.created_at, n.read_at
-      <include refid="visibleNotices"/>
-      ORDER BY n.created_at DESC, n.id DESC
-      OFFSET #{offset} ROWS FETCH NEXT #{size} ROWS ONLY
-    ) feed ON feed.actor_id = a.id
-    ORDER BY feed.created_at DESC, feed.id DESC
+    WITH feed AS (
+      SELECT n.* <include refid="noticeSource"/>
+      ORDER BY n.created_at DESC, n.id DESC OFFSET #{offset} ROWS FETCH NEXT #{size} ROWS ONLY
+    ), targets AS (
+      SELECT f.*, a.avatar_key, COALESCE(a.display_name, '系统通知') AS actor_name,
+             CASE WHEN f.kind = 'SYSTEM' THEN 'SYSTEM' WHEN p.screening_thread = 1 THEN p.topic ELSE 'COMMUNITY' END AS target_type,
+             CASE WHEN p.screening_thread = 1 THEN p.work_id ELSE f.post_id END AS target_id,
+             COALESCE(c.thread_root_id, c.id) AS root_comment_id,
+             CASE WHEN f.kind = 'SYSTEM' THEN f.system_title WHEN p.screening_thread = 1 THEN w.title ELSE p.title END AS title,
+             CASE WHEN f.kind = 'SYSTEM' THEN f.system_excerpt WHEN c.id IS NOT NULL THEN SUBSTR(c.body, 1, 180)
+                  ELSE DBMS_LOB.SUBSTR(p.body, 180, 1) END AS excerpt,
+             CASE WHEN f.kind = 'SYSTEM' THEN 1
+                  WHEN p.state = 'VISIBLE' AND p.migrated_comment_id IS NULL
+                   AND ((p.screening_thread = 1 AND w.is_listed = 1) OR (p.screening_thread = 0 AND EXISTS (
+                       SELECT 1 FROM fl_community_setting s WHERE s.id = 1 AND s.is_open = 1
+                   ))) AND (f.comment_id IS NULL OR c.state = 'VISIBLE')
+                   AND (f.kind != 'MENTION' OR EXISTS (
+                       SELECT 1 FROM fl_post_mention m WHERE f.comment_id IS NULL AND m.post_id = f.post_id AND m.user_id = f.recipient_id
+                   ) OR EXISTS (
+                       SELECT 1 FROM fl_comment_mention m WHERE m.comment_id = f.comment_id AND m.user_id = f.recipient_id
+                   )) THEN 1 ELSE 0 END AS available
+      FROM feed f
+      LEFT JOIN fl_account a ON a.id = f.actor_id
+      LEFT JOIN fl_forum_post p ON p.id = f.post_id
+      LEFT JOIN fl_forum_comment c ON c.id = f.comment_id AND c.post_id = p.id
+      LEFT JOIN fl_work w ON w.id = p.work_id AND p.screening_thread = 1
+    )
+    SELECT id, kind, actor_name, avatar_key,
+           CASE WHEN available = 1 AND target_type IN ('COMMUNITY', 'ANIME') THEN post_id ELSE 0 END AS post_id,
+           CASE WHEN available = 1 THEN title ELSE '原内容不可用' END AS post_title,
+           CASE WHEN available = 1 AND target_type = 'ANIME' THEN target_id END AS screening_work_id,
+           CASE WHEN available = 1 THEN excerpt END AS excerpt,
+           TO_CHAR(created_at AT TIME ZONE 'UTC', 'YYYY-MM-DD"T"HH24:MI:SS"Z"') AS created_at,
+           CASE WHEN read_at IS NULL THEN 0 ELSE 1 END AS "READ",
+           target_type, target_id, comment_id, root_comment_id, available
+    FROM targets t ORDER BY t.created_at DESC, t.id DESC
   </select>
 
   <insert id="notifyComment">
@@ -71,4 +94,52 @@
     WHEN NOT MATCHED THEN INSERT (recipient_id, actor_id, post_id, kind)
       VALUES (p.author_id, #{actorId}, p.post_id, 'POST_LIKE')
   </update>
+
+  <update id="notifyCommentLike">
+    MERGE INTO fl_inbox_notice n
+    USING (SELECT id, post_id, author_id FROM fl_forum_comment WHERE id = #{commentId} AND author_id != #{actorId}) c
+    ON (n.recipient_id = c.author_id AND n.actor_id = #{actorId} AND n.post_id = c.post_id
+        AND n.comment_id = c.id AND n.kind = 'COMMENT_LIKE')
+    WHEN NOT MATCHED THEN INSERT (recipient_id, actor_id, post_id, comment_id, kind)
+      VALUES (c.author_id, #{actorId}, c.post_id, c.id, 'COMMENT_LIKE')
+  </update>
+
+  <update id="notifyMentions">
+    MERGE INTO fl_inbox_notice n
+    USING (SELECT id FROM fl_account WHERE id != #{actorId} AND is_deleted = 0 AND id IN
+      <foreach collection="recipients" item="id" open="(" separator="," close=")">#{id}</foreach>
+    ) a
+    ON (n.recipient_id = a.id AND n.actor_id = #{actorId} AND n.post_id = #{postId} AND n.kind = 'MENTION'
+        AND NVL(n.comment_id, 0) = NVL(#{commentId,jdbcType=NUMERIC}, 0))
+    WHEN NOT MATCHED THEN INSERT (recipient_id, actor_id, post_id, comment_id, kind)
+      VALUES (a.id, #{actorId}, #{postId}, #{commentId,jdbcType=NUMERIC}, 'MENTION')
+  </update>
+
+  <select id="searchMentionUsers" resultType="com.fantasylibrary.community.CommunityModels$MentionUser">
+    SELECT id, display_name, avatar_key FROM fl_account
+    WHERE id != #{viewer} AND is_deleted = 0
+    <if test="prefix != null">
+      AND (username LIKE #{prefix} ESCAPE '\' OR LOWER(display_name) LIKE #{prefix} ESCAPE '\')
+    </if>
+    ORDER BY LOWER(display_name), id FETCH FIRST 10 ROWS ONLY
+  </select>
+
+  <select id="activeMentionUsers" resultType="com.fantasylibrary.community.CommunityModels$MentionUser">
+    SELECT id, display_name, avatar_key FROM fl_account WHERE is_deleted = 0 AND id IN
+    <foreach collection="ids" item="id" open="(" separator="," close=")">#{id}</foreach>
+  </select>
+
+  <select id="postMentions" resultType="com.fantasylibrary.community.CommunityModels$MentionLink">
+    SELECT m.post_id AS content_id, m.user_id AS id, m.display_name, a.avatar_key
+    FROM fl_post_mention m JOIN fl_account a ON a.id = m.user_id
+    WHERE m.post_id IN <foreach collection="ids" item="id" open="(" separator="," close=")">#{id}</foreach>
+    ORDER BY m.post_id, m.user_id
+  </select>
+
+  <select id="commentMentions" resultType="com.fantasylibrary.community.CommunityModels$MentionLink">
+    SELECT m.comment_id AS content_id, m.user_id AS id, m.display_name, a.avatar_key
+    FROM fl_comment_mention m JOIN fl_account a ON a.id = m.user_id
+    WHERE m.comment_id IN <foreach collection="ids" item="id" open="(" separator="," close=")">#{id}</foreach>
+    ORDER BY m.comment_id, m.user_id
+  </select>
 </mapper>

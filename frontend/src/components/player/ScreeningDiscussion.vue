@@ -2,8 +2,10 @@
 import { computed, nextTick, ref, shallowRef, watch } from 'vue'
 import { useRoute } from 'vue-router'
 import { accountError, needsLogin } from '../../api/account'
-import { addScreeningComment, listScreeningThreads, type Page, type ScreeningComment, type ScreeningThread } from '../../api/community'
+import { addScreeningComment, listScreeningThreads, locateScreeningComment, readId, type CommentLocation, type MentionUser, type Page, type ScreeningComment, type ScreeningThread } from '../../api/community'
 import { useAccountStore } from '../../stores/account'
+import { inboxLink } from '../../api/personal'
+import MentionEditor from '../community/MentionEditor.vue'
 import AuthorAvatar from '../community/AuthorAvatar.vue'
 import ScreeningCommentRow from './ScreeningCommentRow.vue'
 import ScreeningReplies from './ScreeningReplies.vue'
@@ -24,7 +26,18 @@ const sendError = ref('')
 const body = ref('')
 const replyBody = ref('')
 const replyTo = shallowRef<ScreeningComment>()
-const replyEditor = ref<HTMLTextAreaElement[]>()
+const mentions = ref<MentionUser[]>([])
+const replyMentions = ref<MentionUser[]>([])
+const replyEditor = ref<InstanceType<typeof MentionEditor>[]>()
+const targetId = computed(() => readId(route.query.comment))
+const location = shallowRef<CommentLocation>()
+const targetUnavailable = ref(false)
+const highlighted = ref<number>()
+let located = false
+const replyTarget = computed(() => {
+  if (!location.value?.replyPage || !targetId.value || page.value !== location.value.page) return
+  return { id: targetId.value, page: location.value.replyPage }
+})
 const repliesChanged = shallowRef<{ root: number; version: number }>()
 let pendingRoot: number | undefined
 
@@ -54,6 +67,41 @@ watch([page, refresh, member], async ([number, version, loggedIn], _, onCleanup)
   }
 }, { immediate: true })
 
+watch(targetId, async (target, _, onCleanup) => {
+  const request = new AbortController()
+  onCleanup(() => request.abort())
+  location.value = undefined
+  targetUnavailable.value = false
+  highlighted.value = undefined
+  located = false
+  if (!target) return
+  try {
+    const data = await locateScreeningComment(props.workId, target, !!props.game, request.signal)
+    if (request.signal.aborted) return
+    location.value = data
+    page.value = data.page
+  } catch {
+    if (!request.signal.aborted) targetUnavailable.value = true
+  }
+}, { immediate: true })
+
+async function focusNoticeComment(item: ScreeningComment) {
+  if (located || item.id !== targetId.value) return
+  if (item.removed) { targetUnavailable.value = true; return }
+  located = true
+  highlighted.value = item.id
+  if (member.value) await openReply(item)
+  await nextTick()
+  document.getElementById('work-comment-' + item.id)?.scrollIntoView({ block: 'center' })
+}
+
+watch([result, loading, location], ([data, reading, target]) => {
+  if (located || reading || !target || data?.page !== target.page) return
+  const item = data.items.find(group => group.comment.id === target.rootCommentId)
+  if (!item) { targetUnavailable.value = true; return }
+  if (target.replyPage == null) void focusNoticeComment(item.comment)
+}, { flush: 'post' })
+
 async function openReply(item: ScreeningComment) {
   replyTo.value = item
   sendError.value = ''
@@ -67,7 +115,9 @@ async function submit(target?: ScreeningComment) {
   sending.value = true
   sendError.value = ''
   try {
-    await addScreeningComment(props.workId, draft.value.trim(), target?.id ?? null, props.game)
+    const selected = target ? replyMentions : mentions
+    await addScreeningComment(props.workId, draft.value.trim(), target?.id ?? null, props.game, selected.value.map(user => user.id))
+    selected.value = []
     draft.value = ''
     if (target) {
       replyTo.value = undefined
@@ -96,26 +146,28 @@ async function submit(target?: ScreeningComment) {
         <AuthorAvatar :avatar-key="account.profile.avatarKey" />
         <form class="forum-form" @submit.prevent="submit()">
           <label class="sr-comment-label"  :for="discussionId + '-new-comment'">发表评论</label>
-          <textarea :id="discussionId + '-new-comment'" v-model="body" rows="2" maxlength="900" required :disabled="sending"
+          <MentionEditor :id="discussionId + '-new-comment'" v-model="body" v-model:mentions="mentions" :rows="2" :maxlength="900" :disabled="sending"
              :placeholder="game ? '说说你的游戏体验……' : '说说你的观后感…'" />
           <button type="submit" class="forum-main-button" :disabled="sending || !body.trim()">{{ game ? '发表评论' : '发送评论' }}</button>
         </form>
       </div>
       <p v-else class="comment-intake"><RouterLink :to="loginTo">登录后发表评论 ›</RouterLink></p>
       <p v-if="loading && !result" role="status">正在读取评论…</p>
+      <p v-if="targetUnavailable" class="forum-error" role="status">这条评论暂不可用。 <RouterLink :to="inboxLink">返回消息中心</RouterLink></p>
       <p v-if="error" role="alert" class="forum-error">{{ error }} <button type="button" @click="refresh++">重试</button></p>
       <p v-if="sendError && !replyTo" class="forum-error" role="alert">{{ sendError }}</p>
       <ol v-if="result?.items.length" class="screening-roots" aria-label="评论">
         <li v-for="group in result.items" :key="group.comment.id" class="comment-thread">
-          <ScreeningCommentRow :comment="group.comment"  :work-id="workId" :game="game" :login-to="loginTo" @reply="openReply" />
+          <ScreeningCommentRow :comment="group.comment" :highlighted="highlighted === group.comment.id" :work-id="workId" :game="game" :login-to="loginTo" @reply="openReply" />
           <ScreeningReplies :group="group"  :work-id="workId" :game="game" :member="member" :login-to="loginTo"
-            :refresh="repliesChanged?.root === group.comment.id ? repliesChanged.version : 0" @reply="openReply" />
+            :refresh="repliesChanged?.root === group.comment.id ? repliesChanged.version : 0"
+            :highlighted="highlighted" :focus-target="location?.rootCommentId === group.comment.id ? replyTarget : undefined"
+            @located="focusNoticeComment" @missing="targetUnavailable = !located" @reply="openReply" />
           <form v-if="account.profile && replyTo && (replyTo.rootId ?? replyTo.id) === group.comment.id" class="forum-form reply-form"
             @submit.prevent="submit(replyTo)">
-            <label>
-              回复 {{ replyTo.authorName }}
-              <textarea ref="replyEditor" v-model="replyBody" rows="2" maxlength="900" required :disabled="sending" />
-            </label>
+            <label :for="discussionId + '-reply'">回复 {{ replyTo.authorName }}</label>
+            <MentionEditor :id="discussionId + '-reply'" ref="replyEditor" v-model="replyBody" v-model:mentions="replyMentions"
+              :rows="2" :maxlength="900" :disabled="sending" />
             <p v-if="sendError" class="forum-error" role="alert">{{ sendError }}</p>
             <div class="forum-commands">
               <button type="submit" class="forum-main-button" :disabled="sending || !replyBody.trim()">发送回复</button>

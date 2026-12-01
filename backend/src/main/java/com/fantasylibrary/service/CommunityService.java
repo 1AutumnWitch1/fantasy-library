@@ -18,6 +18,10 @@ import org.springframework.web.multipart.MultipartFile;
 import java.util.ArrayList;
 import java.util.HashSet;
 import java.util.List;
+import java.util.Locale;
+import java.util.Map;
+import java.util.regex.Pattern;
+import java.util.stream.Stream;
 import java.util.stream.Collectors;
 
 import static com.fantasylibrary.community.CommunityProblem.*;
@@ -44,14 +48,19 @@ public class CommunityService {
         var db = openForum();
         long offset = offset(page, size);
         long count = db.countPosts(topic, workId);
-        return Page.of(offset < count ? db.posts(topic, workId, offset, size, order) : List.of(), page, size, count);
+        var rows = offset < count ? db.posts(topic, workId, offset, size, order) : List.<Post>of();
+        if (rows.isEmpty()) return Page.of(rows, page, size, count);
+        var mentions = mentionsByContent(personal.getObject().postMentions(rows.stream().map(Post::id).toList()));
+        return Page.of(rows.stream().map(row -> row.withMentions(mentions.getOrDefault(row.id(), List.of()))).toList(),
+                page, size, count);
     }
 
     public PostDetail post(long id) {
         var db = openForum();
         var post = db.post(id);
         if (post == null) throw notFound();
-        return new PostDetail(post, db.images(id));
+        var mentions = personal.getObject().postMentions(List.of(id)).stream().map(MentionLink::user).toList();
+        return new PostDetail(post.withMentions(mentions), db.images(id));
     }
 
     public PostDetail view(long id) {
@@ -79,6 +88,7 @@ public class CommunityService {
                 long id = db.nextPost();
                 db.addPost(id, author, normalized);
                 attach(db, id, uploaded);
+                savePostMentions(id, author, normalized, false);
                 return new Created(id);
             });
         } catch (RuntimeException error) {
@@ -105,6 +115,7 @@ public class CommunityService {
                 var current = new ArrayList<>(keep);
                 current.addAll(uploaded);
                 attach(db, id, current);
+                savePostMentions(id, author, normalized, true);
                 return previous.stream().filter(key -> !keep.contains(key)).toList();
             });
         } catch (RuntimeException error) {
@@ -129,10 +140,33 @@ public class CommunityService {
         return commentPage(db, post, page, size);
     }
 
+    public List<MentionUser> mentionUsers(long viewer, String query) {
+        String clean = query.strip().toLowerCase(Locale.ROOT);
+        String prefix = clean.isEmpty() ? null : clean.replace("\\", "\\\\").replace("%", "\\%").replace("_", "\\_") + "%";
+        return personal.getObject().searchMentionUsers(viewer, prefix);
+    }
+
+    public CommentLocation communityCommentLocation(long post, long target, int pageSize) {
+        var db = openForum();
+        visible(db, post);
+        var location = db.communityCommentLocation(post, target, pageSize);
+        if (location == null) throw notFound();
+        return location;
+    }
+
     public Page<Comment> screeningComments(long workId, WorkType type, int page, int size) {
         var db = mapper();
         var post = screeningPost(db, workId, type);
         return post == null ? Page.of(List.of(), page, size, 0) : commentPage(db, post, page, size);
+    }
+
+    public CommentLocation screeningCommentLocation(long workId, WorkType type, long target, int pageSize, int replySize) {
+        var db = mapper();
+        var post = screeningPost(db, workId, type);
+        if (post == null) throw notFound();
+        var location = db.screeningCommentLocation(post, target, pageSize, replySize);
+        if (location == null) throw notFound();
+        return location;
     }
 
     public Page<ScreeningThread> screeningThreads(long workId, WorkType type, Long viewer, int page, int size) {
@@ -145,9 +179,12 @@ public class CommunityService {
         var roots = db.screeningRoots(post, viewer, offset, size);
         if (roots.isEmpty()) return Page.of(List.of(), page, size, total);
         var ids = roots.stream().map(ScreeningComment::id).toList();
-        var replies = db.screeningPreviews(post, viewer, ids).stream()
+        var previews = db.screeningPreviews(post, viewer, ids);
+        var mentions = screeningMentions(Stream.concat(roots.stream(), previews.stream()));
+        var replies = previews.stream().map(row -> row.withMentions(mentions.getOrDefault(row.id(), List.of())))
                 .collect(Collectors.groupingBy(ScreeningComment::rootId));
-        var groups = roots.stream().map(root -> new ScreeningThread(root, replies.getOrDefault(root.id(), List.of())))
+        var groups = roots.stream().map(root -> new ScreeningThread(root.withMentions(mentions.getOrDefault(root.id(), List.of())),
+                        replies.getOrDefault(root.id(), List.of())))
                 .toList();
         return Page.of(groups, page, size, total);
     }
@@ -161,7 +198,10 @@ public class CommunityService {
         }
         long offset = offset(page, size);
         long total = db.countScreeningReplies(post, root);
-        return Page.of(offset < total ? db.screeningReplies(post, root, viewer, offset, size) : List.of(), page, size, total);
+        var rows = offset < total ? db.screeningReplies(post, root, viewer, offset, size) : List.<ScreeningComment>of();
+        var mentions = screeningMentions(rows.stream());
+        return Page.of(rows.stream().map(row -> row.withMentions(mentions.getOrDefault(row.id(), List.of()))).toList(),
+                page, size, total);
     }
 
     public Reaction screenReaction(long workId, WorkType type, long id, long user, boolean liked) {
@@ -175,8 +215,11 @@ public class CommunityService {
             if (comment == null || comment.postId() != post || comment.state() != Visibility.VISIBLE) {
                 throw notFound();
             }
-            if (liked) db.likeScreeningComment(id, user);
-            else db.unlikeScreeningComment(id, user);
+            if (liked) {
+                if (db.likeScreeningComment(id, user) != 0) personal.getObject().notifyCommentLike(id, user);
+            } else {
+                db.unlikeScreeningComment(id, user);
+            }
             return new Reaction(liked, db.screeningLikeCount(id));
         });
     }
@@ -187,10 +230,24 @@ public class CommunityService {
         return db.screeningThread(workId);
     }
 
-    private static Page<Comment> commentPage(CommunityMapper db, long post, int page, int size) {
+    private Page<Comment> commentPage(CommunityMapper db, long post, int page, int size) {
         long offset = offset(page, size);
         long count = db.countComments(post);
-        return Page.of(offset < count ? db.comments(post, offset, size) : List.of(), page, size, count);
+        var rows = offset < count ? db.comments(post, offset, size) : List.<Comment>of();
+        if (rows.isEmpty()) return Page.of(rows, page, size, count);
+        var mentions = mentionsByContent(personal.getObject().commentMentions(rows.stream().map(Comment::id).toList()));
+        return Page.of(rows.stream().map(row -> row.withMentions(mentions.getOrDefault(row.id(), List.of()))).toList(),
+                page, size, count);
+    }
+
+    private Map<Long, List<MentionUser>> screeningMentions(Stream<ScreeningComment> rows) {
+        var ids = rows.filter(row -> !row.removed()).map(ScreeningComment::id).toList();
+        return ids.isEmpty() ? Map.of() : mentionsByContent(personal.getObject().commentMentions(ids));
+    }
+
+    private static Map<Long, List<MentionUser>> mentionsByContent(List<MentionLink> links) {
+        return links.stream().collect(Collectors.groupingBy(MentionLink::contentId,
+                Collectors.mapping(MentionLink::user, Collectors.toList())));
     }
 
     public Created comment(long post, long author, CommentForm form) {
@@ -198,7 +255,7 @@ public class CommunityService {
         String body = text(form.body());
         return transaction().execute(status -> {
             visible(db.lockForumPost(post));
-            return saveComment(db, post, author, form.parentId(), body, true);
+            return saveComment(db, post, author, form, body);
         });
     }
 
@@ -214,11 +271,12 @@ public class CommunityService {
                 db.addScreeningThread(post, author, workId);
             }
             visible(db.lockPost(post));
-            return saveComment(db, post, author, form.parentId(), body, type == WorkType.ANIME);
+            return saveComment(db, post, author, form, body);
         });
     }
 
-    private Created saveComment(CommunityMapper db, long post, long author, Long parentId, String body, boolean notify) {
+    private Created saveComment(CommunityMapper db, long post, long author, CommentForm form, String body) {
+        Long parentId = form.parentId();
         Long rootId = null;
         if (parentId != null) {
             var parent = db.comment(parentId);
@@ -229,8 +287,48 @@ public class CommunityService {
         }
         long id = db.nextComment();
         db.addComment(id, post, author, parentId, rootId, body);
-        if (notify) personal.getObject().notifyComment(id);
+        var inbox = personal.getObject();
+        inbox.notifyComment(id);
+        var mentions = selectedMentions(inbox, author, form.mentionUserIds(), body);
+        if (!mentions.isEmpty()) {
+            mentions.forEach(user -> inbox.addCommentMention(id, user));
+            inbox.notifyMentions(post, id, author, mentions.stream().map(MentionUser::id).toList());
+        }
         return new Created(id);
+    }
+
+    private void savePostMentions(long post, long author, PostForm form, boolean editing) {
+        if (!editing && (form.mentionUserIds() == null || form.mentionUserIds().isEmpty())) return;
+        var inbox = personal.getObject();
+        var previous = editing ? inbox.postMentions(List.of(post)).stream().map(MentionLink::user).toList() : List.<MentionUser>of();
+        var priorIds = previous.stream().map(MentionUser::id).collect(Collectors.toSet());
+        var requested = form.mentionUserIds();
+        var retained = previous.stream()
+                .filter(user -> (requested == null || requested.contains(user.id())) && containsMention(form.body(), user.displayName()))
+                .map(MentionUser::id).collect(Collectors.toSet());
+        var additions = requested == null ? List.<MentionUser>of() : selectedMentions(inbox, author,
+                requested.stream().filter(id -> !retained.contains(id)).toList(), form.body());
+        previous.stream().filter(user -> !retained.contains(user.id()))
+                .forEach(user -> inbox.removePostMention(post, user.id()));
+        additions.forEach(user -> inbox.addPostMention(post, user));
+        var recipients = additions.stream().map(MentionUser::id).filter(id -> !priorIds.contains(id)).toList();
+        if (!recipients.isEmpty()) inbox.notifyMentions(post, null, author, recipients);
+    }
+
+    private static List<MentionUser> selectedMentions(PersonalMapper inbox, long author, List<Long> ids, String body) {
+        if (ids == null || ids.isEmpty()) return List.of();
+        var recipients = ids.stream().filter(id -> id != author).distinct().toList();
+        if (recipients.isEmpty()) return List.of();
+        var users = inbox.activeMentionUsers(recipients);
+        if (users.size() != recipients.size() || users.stream().anyMatch(user -> !containsMention(body, user.displayName()))) {
+            throw invalid("提及的用户已变化或不在正文中，请重新选择");
+        }
+        return users;
+    }
+
+    static boolean containsMention(String body, String displayName) {
+        return Pattern.compile("(?<![A-Za-z0-9_.@+-])@" + Pattern.quote(displayName) + "(?![\\p{L}\\p{N}_-])")
+                .matcher(body).find();
     }
 
     public Reaction reaction(long post, long user) {
@@ -352,7 +450,7 @@ public class CommunityService {
         }
         var keys = form.keepImages() == null ? List.<String>of() : List.copyOf(form.keepImages());
         if (new HashSet<>(keys).size() != keys.size()) throw invalid("图片不能重复");
-        return new PostForm(text(form.title()), text(form.body()), form.topic(), form.workId(), keys);
+        return new PostForm(text(form.title()), text(form.body()), form.topic(), form.workId(), keys, form.mentionUserIds());
     }
 
     private static String text(String raw) {

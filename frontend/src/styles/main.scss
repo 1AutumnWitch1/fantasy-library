@@ -20,6 +20,12 @@
   --paper-muted: #664c36;
   --paper-line: #8c68446e;
   --paper-frame: #654635;
+  --book-card-border: 1px solid #97734a78;
+  --book-card-radius: .35rem;
+  --book-card-shadow: 0 .14rem .4rem #68462023;
+  --book-card-hover: #fff1ce;
+  --book-card-pad: clamp(.5rem, 1.03vw, .9rem);
+  --book-card-gap: clamp(.48rem, 1.05vw, .92rem);
   --paper-inset: inset 0 0 1.25rem #82583236;
 
   --pine: #253d32;

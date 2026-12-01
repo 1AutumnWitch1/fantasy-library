@@ -6,7 +6,7 @@ import RecommendationWorkCard from './RecommendationWorkCard.vue'
 
 defineProps<{ page: RecommendationPage; interactive: boolean }>()
 const headings: Record<RecommendationMode, string> = {
-  PERSONALIZED: '根据你的收藏与追番状态', POPULAR: '馆友热门', EDITORIAL: '编辑精选', EMPTY: '',
+  PERSONALIZED: '根据你的追番和收藏推荐', POPULAR: '全馆综合热度推荐', EDITORIAL: '馆员精选', EMPTY: '',
 }
 </script>
 
@@ -28,6 +28,7 @@ const headings: Record<RecommendationMode, string> = {
       <p v-else class="reco-state">这个分类下暂时没有推荐作品。</p>
     </template>
     <template v-else-if="page.section === 'popular'">
+      <p v-if="page.items.length" class="rank-intro">按综合热度排序</p>
       <ol v-if="page.items.length" class="reco-ranks">
         <li v-for="(item, index) in page.items" :key="item.entry.work.id">
           <RecommendationWorkCard :entry="item.entry" :heat="item.heat" :rank="index + 1" :interactive="interactive" />
@@ -56,7 +57,7 @@ const headings: Record<RecommendationMode, string> = {
 
 <style scoped lang="scss">
 .recommendation-page {
-  --reco-gap: clamp(.42rem, 1vw, .95rem);
+  align-content: start;
   padding: .05rem .14rem .25rem .06rem;
 }
 
@@ -67,18 +68,27 @@ const headings: Record<RecommendationMode, string> = {
   justify-content: space-between;
   gap: .2rem .65rem;
   margin: 0 0 .6rem;
-  color: #6e482b;
+  color: var(--paper-muted);
   font-size: .86em;
 
   p { margin: 0; }
-  a { color: #2b473a; }
+  a { color: var(--pine); text-underline-offset: .18em; }
 }
 
 .reco-grid, .reco-ranks, .reco-discussions { margin: 0; padding: 0; list-style: none; }
-.reco-grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: var(--reco-gap); }
-.reco-ranks { display: grid; gap: .28rem; }
-.reco-discussions { display: grid; gap: calc(var(--reco-gap) * .65); }
-.reco-state { margin: .2rem 0 0; color: #704e30; }
+.reco-grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: var(--book-card-gap); }
+.reco-ranks { display: grid; gap: .3rem; }
+.reco-discussions { display: grid; gap: var(--book-card-gap); }
+.rank-intro { margin: 0 0 .55rem; color: var(--paper-muted); font-size: .86em; }
+.reco-state {
+  margin: 0;
+  padding: clamp(1rem, 2.4vw, 2rem) var(--book-card-pad);
+  border: 1px dashed var(--paper-line);
+  border-radius: var(--book-card-radius);
+  background: var(--paper-card);
+  color: var(--paper-muted);
+  text-align: center;
+}
 
 @media (max-width: 23rem) {
   .reco-grid { grid-template-columns: minmax(0, 1fr); }

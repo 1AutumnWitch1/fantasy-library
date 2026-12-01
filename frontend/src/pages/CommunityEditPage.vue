@@ -2,9 +2,10 @@
 import { computed, onBeforeUnmount, ref, watch } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 import { accountError, needsLogin } from '../api/account'
-import { communityLink, edit, getPost, isTopic, mediaUrl, publish, readId, topics, type Topic } from '../api/community'
+import { communityLink, edit, getPost, isTopic, mediaUrl, publish, readId, topics, type MentionUser, type Topic } from '../api/community'
 import { getWork } from '../api/catalog'
 import { useAccountStore } from '../stores/account'
+import MentionEditor from '../components/community/MentionEditor.vue'
 import ForumRoom from '../components/community/ForumRoom.vue'
 
 const route=useRoute()
@@ -16,6 +17,7 @@ const contextWork=computed(() => readId(route.query.workId))
 const back=computed(() => communityLink(contextWork.value, isTopic(route.query.topic) ? route.query.topic : undefined))
 const title=ref('')
 const body=ref('')
+const mentions=ref<MentionUser[]>([])
 const topic=ref<Topic>('GENERAL')
 const work=ref<{id:number; title:string} | null>(null)
 const keep=ref<string[]>([])
@@ -41,6 +43,7 @@ watch([id, editing, contextWork, () => account.profile?.id, attempt], async ([po
   keep.value=[]
   title.value=''
   body.value=''
+  mentions.value=[]
   work.value=null
   topic.value='GENERAL'
   loadError.value=''
@@ -55,6 +58,7 @@ watch([id, editing, contextWork, () => account.profile?.id, attempt], async ([po
       if (result.post.authorId!==user) { loadError.value='只有作者可以编辑这篇手稿。'; return }
       title.value=result.post.title
       body.value=result.post.body
+      mentions.value=result.post.mentions ?? []
       topic.value=result.post.topic
       keep.value=result.images
       if (result.post.workId && result.post.workTitle) work.value={id:result.post.workId,title:result.post.workTitle}
@@ -98,7 +102,7 @@ async function submit() {
   error.value=''
   busy.value=true
   try {
-    const draft={title:title.value.trim(),body:body.value.trim(),topic:topic.value,workId:work.value?.id ?? null,keepImages:keep.value}
+    const draft={title:title.value.trim(),body:body.value.trim(),topic:topic.value,workId:work.value?.id ?? null,keepImages:keep.value,mentionUserIds:mentions.value.map(user => user.id)}
     const uploads=files.value.map(item=>item.file)
     let saved=id.value
     if (editing.value && saved) await edit(saved,draft,uploads)
@@ -128,7 +132,7 @@ async function submit() {
           <span>关联作品《{{ work.title }}》</span>
           <button type="button" :disabled="busy" @click="work = null">取消关联</button>
         </div>
-        <label>正文<textarea v-model="body" required rows="9" maxlength="6000" :disabled="busy" /></label>
+        <div><label for="manuscript-body">正文</label><MentionEditor id="manuscript-body" v-model="body" v-model:mentions="mentions" :rows="9" :maxlength="6000" :disabled="busy" /></div>
         <label>附图<input type="file" multiple accept="image/png,image/jpeg" :disabled="busy" @change="selectImages">
           <small>最多 4 张 PNG 或 JPEG，每张最多 5 MB。</small>
         </label>

@@ -20,8 +20,11 @@ import { useCatalogBook } from '../../reader/useCatalogBook'
 import { useCommunityBook } from '../../reader/useCommunityBook'
 import { usePersonalBook } from '../../reader/usePersonalBook'
 import PersonalTabs from './PersonalTabs.vue'
+import { useRoute, useRouter } from 'vue-router'
+import { noticeLabels, type NoticeCategory, type PersonalChapter } from '../../api/personal'
 import RecommendationFilter from './RecommendationFilter.vue'
 import { useRecommendationBook } from '../../reader/useRecommendationBook'
+import type { RecommendationType } from '../../api/recommendations'
 import { catalogSpread } from '../../reader/catalogSpread'
 
 const props = defineProps<{
@@ -38,11 +41,43 @@ type ReaderPhase = 'loading' | 'opening' | 'ready' | 'turning' | 'closing'
 
 const phase = ref<ReaderPhase>('loading')
 const reader = useReaderStore()
+const route = useRoute()
+const router = useRouter()
+if (props.book.spine.id === 'personal') {
+  watch(() => route.query.chapter, chapter => {
+    if (chapter === 'anime' || chapter === 'games' || chapter === 'history' || chapter === 'inbox') reader.personalChapter = chapter
+  }, { immediate: true })
+}
+function selectPersonalChapter(chapter: PersonalChapter) {
+  reader.personalChapter = chapter
+  void router.replace({ query: { ...route.query, chapter } })
+}
+
+if (props.book.spine.id === 'recommendations') {
+  watch(() => route.query.type, type => {
+    reader.recommendationType = type === 'anime' ? 'ANIME' : type === 'game' ? 'GAME' : null
+  }, { immediate: true })
+}
+function selectRecommendationType(type: RecommendationType | null) {
+  reader.recommendationType = type
+  void router.replace({ query: { ...route.query, type: type?.toLowerCase() } })
+}
 const reading = reader.stateFor(props.book.spine.id)
 const { spreadIndex, selectedTags, searchQuery, slideIndexes, carouselPaused } = toRefs(reading)
 const live = props.book.catalog ? useCatalogBook(props.book.catalog, reading, props.restoreCatalog) : null
 const community = props.book.spine.id === 'community' ? useCommunityBook(reading) : null
 const personal = props.book.spine.id === 'personal' ? usePersonalBook(toRef(reader, 'personalChapter'), reading) : null
+if (personal) {
+  watch(() => route.query.category, category => {
+    personal.noticeCategory.value = typeof category === 'string' && Object.hasOwn(noticeLabels, category)
+      ? category as NoticeCategory : 'ALL'
+  }, { immediate: true })
+}
+function filterNotices(category: NoticeCategory) {
+  if (!personal) return
+  personal.noticeCategory.value = category
+  void router.replace({ query: { ...route.query, category: category === 'ALL' ? undefined : category } })
+}
 const recommendations = props.book.spine.id === 'recommendations' ? useRecommendationBook(toRef(reader, 'recommendationType')) : null
 const localSpreads = computed(() => recommendations?.spreads.value ?? props.book.spreads)
 const pendingTurn = shallowRef<BookTurn | null>(null)
@@ -427,9 +462,10 @@ onBeforeUnmount(() => {
             </div>
 
             <PersonalTabs v-if="personal" :selected="reader.personalChapter" :unread="personal.unread.value"
-              :disabled="phase !== 'ready' || personal.marking.value" @select="reader.personalChapter = $event" />
+              :disabled="phase !== 'ready' || personal.marking.value" :category="personal.noticeCategory.value"
+              @select="selectPersonalChapter" @filter="filterNotices" />
             <RecommendationFilter v-if="recommendations" :selected="recommendations.type.value"
-              :disabled="phase !== 'ready'" @select="reader.recommendationType = $event" />
+              :disabled="phase !== 'ready'" @select="selectRecommendationType($event)" />
             <ReaderSearch v-if="singlePage && live" class="compact-search" :model-value="searchQuery"
               label="搜索作品" placeholder="搜作品名称或简介" :disabled="phase !== 'ready'"
               @update:model-value="setFilter('searchQuery', $event)" />
@@ -519,7 +555,7 @@ onBeforeUnmount(() => {
   .reader-tools { justify-self: end; }
 }
 
-@media (max-width: 46rem) {
+@media (max-width: 58rem) {
   .reader-toolbar--bookmarks {
     grid-template-columns: minmax(0, 1fr) auto;
     gap: .45rem;
@@ -529,7 +565,7 @@ onBeforeUnmount(() => {
   }
 }
 
-@media (min-width: 46.001rem) and (max-width: 61rem) {
+@media (58rem < width <= 61rem) {
   [data-reader-book='personal'] .reader-toolbar--bookmarks {
     grid-template-columns: minmax(0, 1fr) auto;
     .reader-tools { grid-area: 1 / 2; }

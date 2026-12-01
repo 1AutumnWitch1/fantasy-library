@@ -16,6 +16,15 @@ Spring Boot REST API、Oracle 数据库、MinIO 私有媒体存储，以及原�
 
 ---
 
+## Web 推荐与消息更新
+
+已有 Oracle 库先备份，再以应用 schema 依次执行 `backend/db/oracle/20_recommendation_downloads.sql`、
+`backend/db/oracle/21_inbox_mentions.sql`，然后重建 Web 前端和 Spring Boot 镜像。
+全新开发库继续使用 `backend/db/oracle/install.sql`。数据库和 MinIO 卷继续沿用原部署。
+
+下载榜只统计升级后由本站完整送出的文件。第三方网盘无法向本站确认下载结果。
+推荐服务以每种作品类型独立计算的热度快照为基础，默认每 60 秒按需更新一次。
+
 ## 目录
 
 - [功能概览](#功能概览)

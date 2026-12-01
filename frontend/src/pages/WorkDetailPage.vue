@@ -6,6 +6,7 @@ import EpisodePicker from '../components/player/EpisodePicker.vue'
 import WorkCollectionPanel from '../components/reader/WorkCollectionPanel.vue'
 import BookSigil from '../components/shelf/BookSigil.vue'
 import ScreeningDiscussion from '../components/player/ScreeningDiscussion.vue'
+import { inboxLink } from '../api/personal'
 import { airingLabels } from '../api/catalog'
 import { useViewingProgress } from '../player/useViewingProgress'
 import { groupPlayback, type Episode } from '../api/playback'
@@ -68,7 +69,8 @@ function returnToBook() {
   <main class="dossier-room">
     <div class="dossier-wrap">
       <div class="work-return">
-        <button type="button" @click="returnToBook">‹ {{ kind ? returnLabels[kind] : '返回书架' }}</button>
+        <RouterLink v-if="route.query.notice" :to="inboxLink">‹ 返回消息中心</RouterLink>
+        <button v-else type="button" @click="returnToBook">‹ {{ kind ? returnLabels[kind] : '返回书架' }}</button>
       </div>
       <template v-if="detail">
         <article class="dossier-hero" :class="{ 'dossier-hero--game': detail.game }">
@@ -151,7 +153,7 @@ function returnToBook() {
         <ScreeningDiscussion v-if="detail.game" :key="detail.work.id" :work-id="detail.work.id" game class="game-discussion" />
       </template>
       <div v-else class="record-paper" role="status">
-        <p v-if="error" role="alert">{{ error }}</p><p v-else>正在调阅作品资料…</p>
+        <p v-if="error" role="alert">{{ route.query.notice ? '这部作品暂不可用。' : error }}</p><p v-else>正在调阅作品资料…</p>
         <button v-if="error" type="button" @click="retry">重新查询</button>
       </div>
     </div>

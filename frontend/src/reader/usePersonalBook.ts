@@ -1,7 +1,8 @@
 import { computed, onScopeDispose, ref, shallowRef, watch, type Ref } from 'vue'
 import { accountError, listSaved, needsLogin, type SavedWork } from '../api/account'
 import type { Page } from '../api/community'
-import { getHistory, getInbox, markNoticeRead, type Inbox, type PersonalChapter, type WatchEvent } from '../api/personal'
+import { getHistory, getInbox, getInboxUnread, markNoticeRead, type Inbox, type NoticeCategory, type PersonalChapter, type WatchEvent } from '../api/personal'
+import { inboxUnread, updateInboxBadge } from './useInboxBadge'
 import { useAccountStore } from '../stores/account'
 import type { BookSpread, PersonalPage } from './bookTypes'
 
@@ -17,14 +18,14 @@ export function usePersonalBook(chapter: Ref<PersonalChapter>, reading: { spread
   const remote = shallowRef<Remote | null>(null)
   const busy = ref(false)
   const failure = ref('')
-  const unread = ref(0)
+  const unread = inboxUnread
+  const noticeCategory = ref<NoticeCategory>('ALL')
   const marking = ref(false)
   const owner = computed(() => account.profile?.id)
   const guest = computed(() => account.status === 'guest')
   const error = computed(() => account.status === 'error' ? account.error : failure.value)
   const working = computed(() => busy.value || account.status === 'loading' || account.status === 'idle')
   let pending: AbortController | undefined
-  let badgeRequest: AbortController | undefined
   let disposed = false
 
   function report(reason: unknown) {
@@ -64,14 +65,15 @@ export function usePersonalBook(chapter: Ref<PersonalChapter>, reading: { spread
     }
 
     const [wishlist, favorites] = gameLists.value
-    const page = (number: number, title: string, items: SavedWork[], empty: string): PersonalPage => ({
+    const page = (number: number, title: string, collection: 'wishlist' | 'favorite', items: SavedWork[], empty: string): PersonalPage => ({
       kind: 'personal', section: 'collection', number, title, guest: guest.value,
       items: items.slice(index * itemsPerSide, (index + 1) * itemsPerSide),
-      message: message || empty,
+      collection, total: loaded.value ? items.length : undefined, recentTitle: items[0]?.title,
+      message: message || (items.length && index > 0 ? '该书目已在前页列完' : empty),
     })
     return {
-      left: page(number, '游戏愿望单', wishlist, '愿望单里还没有游戏'),
-      right: page(number + 1, '已收藏游戏', favorites, '还没有收藏游戏'),
+      left: page(number, '游戏愿望单', 'wishlist', wishlist, '愿望单里还没有游戏'),
+      right: page(number + 1, '已收藏游戏', 'favorite', favorites, '还没有收藏游戏'),
     }
   }
 
@@ -79,15 +81,15 @@ export function usePersonalBook(chapter: Ref<PersonalChapter>, reading: { spread
     const inbox = chapter.value === 'inbox'
     const data = response?.chapter === chapter.value ? response : null
     const message = status() || (inbox ? '还没有收到消息' : '保存追番进度后会在这里留下记录')
-    const pages = inbox ? ['收到的消息', '消息档案'] : ['观看历史', '追番记录']
+    const pages = inbox ? ['收到的消息', '收到的消息'] : ['观看历史', '追番记录']
     const base = (side: number) => ({ kind: 'personal' as const, title: pages[side], number: index * 2 + side + 1,
       guest: guest.value, message })
     if (inbox) {
       const items = data?.chapter === 'inbox' ? data.data.page.items : []
       const middle = Math.ceil(items.length / 2)
       return {
-        left: { ...base(0), section: 'inbox', notices: items.slice(0, middle), unread: data?.chapter === 'inbox' ? data.data.unread : unread.value },
-        right: { ...base(1), section: 'inbox', notices: items.slice(middle), unread: 0, message: items.length ? '' : message },
+        left: { ...base(0), section: 'inbox', notices: items.slice(0, middle), unread: unread.value },
+        right: { ...base(1), section: 'inbox', notices: items.slice(middle), unread: 0, message: items.length ? '本页没有更多消息' : message },
       }
     }
     const items = data?.chapter === 'history' ? data.data.items : []
@@ -113,6 +115,7 @@ export function usePersonalBook(chapter: Ref<PersonalChapter>, reading: { spread
     pending?.abort()
     const user = owner.value
     const current = chapter.value
+    const category = noticeCategory.value
     if (!user || disposed) return
     if (current === 'anime' || current === 'games') {
       return { chapter: current, owner: user, index, spread: localSpread(index) }
@@ -126,7 +129,7 @@ export function usePersonalBook(chapter: Ref<PersonalChapter>, reading: { spread
       while (!request.signal.aborted) {
         const size = itemsPerSide * 2
         const result: Remote = current === 'inbox'
-          ? { chapter: current, data: await getInbox(page, size, request.signal) }
+          ? { chapter: current, data: await getInbox(page, size, request.signal, category) }
           : { chapter: current, data: await getHistory(page, size, request.signal) }
         if (request.signal.aborted || owner.value !== user || chapter.value !== current) return
         const total = result.chapter === 'inbox' ? result.data.page.totalPages : result.data.totalPages
@@ -146,7 +149,7 @@ export function usePersonalBook(chapter: Ref<PersonalChapter>, reading: { spread
     if (edition.chapter !== chapter.value || edition.owner !== owner.value || disposed) return
     if (edition.remote) {
       remote.value = edition.remote
-      if (edition.remote.chapter === 'inbox') unread.value = edition.remote.data.unread
+      if (edition.remote.chapter === 'inbox') updateInboxBadge(edition.remote.data.unread)
     }
     reading.spreadIndex = edition.index
   }
@@ -179,13 +182,17 @@ export function usePersonalBook(chapter: Ref<PersonalChapter>, reading: { spread
   }
 
   async function readNotice(id?: number) {
-    if (marking.value || working.value || !owner.value || chapter.value !== 'inbox') return
+    if (marking.value || !owner.value || chapter.value !== 'inbox') return
     marking.value = true
     failure.value = ''
     const user = owner.value
     try {
       await markNoticeRead(id)
-      if (owner.value === user && chapter.value === 'inbox') await refresh()
+      if (owner.value === user && chapter.value === 'inbox' && !disposed) await refresh()
+      else if (owner.value === user) {
+        const updated = await getInboxUnread()
+        if (owner.value === user) updateInboxBadge(updated)
+      }
     } catch (reason) {
       if (!disposed && owner.value === user) report(reason)
     } finally {
@@ -193,25 +200,13 @@ export function usePersonalBook(chapter: Ref<PersonalChapter>, reading: { spread
     }
   }
 
-  watch(owner, async (user, _, onCleanup) => {
+  watch(owner, () => {
     saved.value = []
     loaded.value = false
-    unread.value = 0
-    if (!user || chapter.value === 'inbox') return
-    const request = new AbortController()
-    badgeRequest = request
-    onCleanup(() => request.abort())
-    try {
-      const summary = await getInbox(1, 1, request.signal)
-      if (!request.signal.aborted && owner.value === user) unread.value = summary.unread
-    } catch (reason) {
-      if (!request.signal.aborted && needsLogin(reason)) account.signedOut()
-    }
   }, { immediate: true })
 
-  watch([owner, chapter], () => {
+  watch([owner, chapter, noticeCategory], () => {
     pending?.abort()
-    if (chapter.value === 'inbox') badgeRequest?.abort()
     pending = undefined
     busy.value = false
     failure.value = ''
@@ -223,10 +218,9 @@ export function usePersonalBook(chapter: Ref<PersonalChapter>, reading: { spread
   function cancel() {
     disposed = true
     pending?.abort()
-    badgeRequest?.abort()
   }
 
   void account.restore()
   onScopeDispose(cancel)
-  return { spread, spreadCount, working, error, unread, marking, refresh, fetchEdition, commit, readNotice, account, cancel }
+  return { spread, spreadCount, working, error, unread, noticeCategory, marking, refresh, fetchEdition, commit, readNotice, account, cancel }
 }

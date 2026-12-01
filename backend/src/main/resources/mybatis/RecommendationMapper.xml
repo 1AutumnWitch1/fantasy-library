@@ -10,32 +10,51 @@
     </if>
   </sql>
 
-  <select id="popular" resultType="com.fantasylibrary.recommendation.RecommendationModels$Heat">
+  <select id="metrics" resultType="com.fantasylibrary.persistence.mapper.RecommendationMapper$WorkMetrics">
     WITH eligible AS (
-      SELECT w.id <include refid="eligible"/>
+      SELECT w.id, w.work_type
+      <include refid="com.fantasylibrary.persistence.mapper.CatalogMapper.workTables"/>
+      WHERE <include refid="com.fantasylibrary.persistence.mapper.CatalogMapper.availableWork"/>
     ), saves AS (
       SELECT s.work_id, SUM(s.favorite) AS favorite_count, SUM(s.wishlist) AS wishlist_count
       FROM fl_saved_work s JOIN eligible e ON e.id = s.work_id
+      JOIN fl_account ac ON ac.id = s.user_id AND ac.is_deleted = 0
       GROUP BY s.work_id
-    ), engagement AS (
-      SELECT p.work_id, SUM(p.view_count) AS view_count,
-             SUM((SELECT COUNT(*) FROM fl_forum_comment c WHERE c.post_id = p.id AND c.state = 'VISIBLE')) AS comment_count,
-             SUM((SELECT COUNT(*) FROM fl_forum_like l WHERE l.post_id = p.id)) AS like_count
+    ), plays AS (
+      SELECT total.work_id, SUM(total.play_count) AS play_count
+      FROM fl_play_total total JOIN eligible e ON e.id = total.work_id
+      GROUP BY total.work_id
+    ), work_comments AS (
+      SELECT p.work_id, COUNT(*) AS comment_count
+      FROM fl_forum_post p JOIN eligible e ON e.id = p.work_id
+      JOIN fl_forum_comment c ON c.post_id = p.id AND c.state = 'VISIBLE'
+      JOIN fl_account ac ON ac.id = c.author_id AND ac.is_deleted = 0
+      LEFT JOIN fl_forum_comment parent_comment ON parent_comment.id = c.parent_id
+      LEFT JOIN fl_forum_comment root_comment ON root_comment.id = c.thread_root_id
+      WHERE p.state = 'VISIBLE' AND p.screening_thread = 1
+        AND (c.parent_id IS NULL OR parent_comment.state = 'VISIBLE')
+        AND (c.thread_root_id IS NULL OR root_comment.state = 'VISIBLE')
+      GROUP BY p.work_id
+    ), forum_views AS (
+      SELECT p.work_id, SUM(p.view_count) AS view_count
       FROM fl_forum_post p JOIN eligible e ON e.id = p.work_id
       WHERE p.state = 'VISIBLE'
       GROUP BY p.work_id
-    ), stats AS (
-      SELECT e.id AS work_id, COALESCE(s.favorite_count, 0) AS favorite_count,
-             COALESCE(s.wishlist_count, 0) AS wishlist_count, COALESCE(p.comment_count, 0) AS comment_count,
-             COALESCE(p.like_count, 0) AS like_count, COALESCE(p.view_count, 0) AS view_count
-      FROM eligible e LEFT JOIN saves s ON s.work_id = e.id LEFT JOIN engagement p ON p.work_id = e.id
+    ), forum_likes AS (
+      SELECT p.work_id, COUNT(*) AS like_count
+      FROM fl_forum_post p JOIN eligible e ON e.id = p.work_id
+      JOIN fl_forum_like l ON l.post_id = p.id
+      WHERE p.state = 'VISIBLE'
+      GROUP BY p.work_id
     )
-    SELECT work_id, favorite_count, wishlist_count, comment_count, like_count, view_count,
-           4 * favorite_count + 2 * wishlist_count + 3 * comment_count + 2 * like_count + LEAST(view_count, 100) AS score
-    FROM stats
-    WHERE favorite_count + wishlist_count + comment_count + like_count + view_count &gt; 0
-    ORDER BY score DESC, work_id DESC
-    FETCH FIRST #{limit} ROWS ONLY
+    SELECT e.id AS work_id, e.work_type AS type, COALESCE(s.favorite_count, 0) AS favorite_count,
+           COALESCE(s.wishlist_count, 0) AS wishlist_count, COALESCE(c.comment_count, 0) AS comment_count,
+           COALESCE(l.like_count, 0) AS like_count, COALESCE(v.view_count, 0) AS view_count,
+           COALESCE(p.play_count, 0) AS play_count, COALESCE(d.download_count, 0) AS download_count
+    FROM eligible e LEFT JOIN saves s ON s.work_id = e.id
+    LEFT JOIN plays p ON p.work_id = e.id LEFT JOIN work_comments c ON c.work_id = e.id
+    LEFT JOIN forum_views v ON v.work_id = e.id LEFT JOIN forum_likes l ON l.work_id = e.id
+    LEFT JOIN fl_game_download_total d ON d.work_id = e.id
   </select>
 
   <select id="newest" resultType="long">
@@ -52,10 +71,26 @@
   </select>
 
   <select id="savedTags" resultType="com.fantasylibrary.persistence.mapper.CatalogMapper$WorkTag">
-    SELECT s.work_id, t.id, t.slug, t.name FROM fl_saved_work s
-    JOIN fl_work_tag wt ON wt.work_id = s.work_id
+    SELECT wt.work_id, t.id, t.slug, t.name
+    FROM (SELECT work_id FROM fl_saved_work WHERE user_id = #{userId}
+          UNION
+          SELECT work_id FROM fl_episode_progress WHERE user_id = #{userId} AND position_ms &gt; 0) history
+    JOIN fl_work_tag wt ON wt.work_id = history.work_id
     JOIN fl_tag t ON t.id = wt.tag_id
-    WHERE s.user_id = #{userId}
+  </select>
+
+  <select id="watchedWorks" resultType="com.fantasylibrary.account.AccountModels$SavedWork">
+    SELECT w.id AS work_id, w.work_type, w.title, NULL AS cover_url, NULL AS cover_alt,
+           a.episode_count, 0 AS favorite, 0 AS wishlist,
+           CASE WHEN a.episode_count &gt; 0 AND SUM(p.completed) &gt;= a.episode_count
+                THEN 'COMPLETED' ELSE 'WATCHING' END AS watch_status, SUM(p.completed) AS watched_episodes
+    FROM fl_episode_progress p JOIN fl_work w ON w.id = p.work_id AND w.is_listed = 1
+    JOIN fl_anime a ON a.work_id = w.id
+    WHERE p.user_id = #{userId} AND p.position_ms &gt; 0
+      AND NOT EXISTS (SELECT 1 FROM fl_saved_work s WHERE s.user_id = #{userId} AND s.work_id = w.id)
+    GROUP BY w.id, w.work_type, w.title, a.episode_count
+    ORDER BY MAX(p.updated_at) DESC, w.id DESC
+    FETCH FIRST 30 ROWS ONLY
   </select>
 
   <select id="candidateTraits" resultType="com.fantasylibrary.persistence.mapper.RecommendationMapper$CandidateTrait">
@@ -63,8 +98,6 @@
     <include refid="com.fantasylibrary.persistence.mapper.CatalogMapper.workTables"/>
     LEFT JOIN fl_work_tag wt ON wt.work_id = w.id
     WHERE <include refid="com.fantasylibrary.persistence.mapper.CatalogMapper.availableWork"/>
-    <if test="type != null">AND w.work_type = #{type}</if>
-    AND NOT EXISTS (SELECT 1 FROM fl_saved_work s WHERE s.user_id = #{excludeUser} AND s.work_id = w.id)
     ORDER BY w.id, wt.tag_id
   </select>
 

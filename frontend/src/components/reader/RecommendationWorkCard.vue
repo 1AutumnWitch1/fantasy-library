@@ -5,28 +5,35 @@ import type { RecommendationWork, WorkHeat } from '../../api/recommendations'
 import BookSigil from '../shelf/BookSigil.vue'
 
 const props = defineProps<{ entry: RecommendationWork; interactive: boolean; reason?: string; heat?: WorkHeat; rank?: number; newest?: boolean }>()
+const anime = computed(() => props.entry.work.type === 'ANIME')
 const intake = computed(() => props.entry.addedAt
   ? new Date(props.entry.addedAt).toLocaleDateString('zh-CN')
   : null)
+const countFormat = new Intl.NumberFormat('zh-CN')
 const stats = computed(() => {
   const heat = props.heat
-  if (!heat) return ''
-  return [heat.favoriteCount && heat.favoriteCount + ' 收藏', heat.wishlistCount && heat.wishlistCount + ' 愿望单',
-    heat.commentCount && heat.commentCount + ' 评论', heat.likeCount && heat.likeCount + ' 赞',
-    heat.viewCount && heat.viewCount + ' 浏览'].filter(Boolean).join(' · ')
+  if (!heat) return []
+  const metrics: [string, number | undefined][] = anime.value
+    ? [['播放', heat.playCount], ['评论', heat.commentCount], ['追番', heat.favoriteCount]]
+    : [['下载', heat.downloadCount], ['收藏', heat.favoriteCount], ['愿望单', heat.wishlistCount]]
+  return metrics.flatMap(([label, count]) => count === undefined ? [] : [{ label, count: countFormat.format(count) }])
 })
 </script>
 
 <template>
-  <article class="reco-card" :class="{ 'reco-card--rank': heat }">
-    <span v-if="rank" class="rank-marker" aria-hidden="true">{{ String(rank).padStart(2, '0') }}</span>
+  <article class="reco-card" :class="{ 'reco-card--rank': heat, 'reco-card--first': rank === 1 }">
+    <span v-if="rank" class="rank-marker" :aria-label="`第 ${rank} 名`">{{ rank }}</span>
     <div class="reco-cover">
-      <BookSigil :kind="entry.work.type === 'ANIME' ? 'moon' : 'swords'" aria-hidden="true" />
-      <img v-if="entry.work.cover" :key="entry.work.cover.url" :src="coverPreview(entry.work.cover.url)" loading="lazy" decoding="async" :alt="entry.work.cover.altText"
+      <BookSigil :kind="anime ? 'moon' : 'swords'" aria-hidden="true" />
+      <img v-if="entry.work.cover" :key="entry.work.cover.url" :src="coverPreview(entry.work.cover.url)"
+        loading="lazy" decoding="async" :alt="entry.work.cover.altText"
         @error="($event.currentTarget as HTMLImageElement).hidden = true">
     </div>
     <div class="reco-caption">
-      <p class="reco-category">{{ entry.work.type === 'ANIME' ? '追番' : '游戏' }} · {{ entry.work.category.name }}</p>
+      <div class="reco-detail-line">
+        <p class="reco-category">{{ anime ? '追番' : '游戏' }} · {{ entry.work.category.name }}</p>
+        <p v-if="heat" class="reco-heat"><strong>{{ countFormat.format(heat.score) }}</strong> 热度</p>
+      </div>
       <h4>
         <RouterLink v-if="interactive" :to="{ name: 'work-detail', params: { id: entry.work.id }, query: { from: 'recommendations' } }">
           {{ entry.work.title }}
@@ -35,8 +42,9 @@ const stats = computed(() => {
       </h4>
       <p v-if="reason" class="reco-reason">{{ reason }}</p>
       <template v-if="heat">
-        <p class="reco-heat"><strong>{{ heat.score }}</strong> 热度</p>
-        <p v-if="stats" class="reco-meta">{{ stats }}</p>
+        <ul v-if="stats.length" class="reco-meta reco-metrics" aria-label="热度依据">
+          <li v-for="metric in stats" :key="metric.label">{{ metric.label }} {{ metric.count }}</li>
+        </ul>
       </template>
       <template v-if="newest">
         <p v-if="intake" class="reco-meta">收录于 {{ intake }}</p>
@@ -55,62 +63,118 @@ const stats = computed(() => {
   height: 100%;
   min-width: 0;
   overflow: hidden;
-  border: 1px solid #8b5a345e;
-  border-radius: .22rem;
-  background: #fff0c548;
-  box-shadow: 0 .22rem .65rem #5f361019;
+  border: var(--book-card-border);
+  border-radius: var(--book-card-radius);
+  background: var(--paper-card);
+  box-shadow: var(--book-card-shadow);
+  transition: background-color 150ms ease, border-color 150ms ease;
+
+  &:has(a:is(:hover, :focus-visible)) { background: var(--book-card-hover); border-color: var(--brass-frame); }
 }
 
 .reco-cover {
   position: relative;
   display: grid;
   place-items: center;
-  aspect-ratio: 4 / 3;
+  aspect-ratio: 8 / 5;
   overflow: hidden;
-  border-bottom: 1px solid #86593160;
+  border-bottom: 1px solid var(--paper-line);
   background: radial-gradient(ellipse at 50% 42%, #506454, #252c24);
-  color: #e9c184;
+  color: var(--foil);
 
   :deep(.sigil) { width: 2em; height: 2em; }
-  img { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: cover; object-position: 50% 45%; }
+  img { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: cover; object-position: 50% 36%; }
   img[hidden] { display: none; }
 }
 
-.reco-caption {
+.reco-card .reco-caption {
+  display: grid;
+  align-content: start;
+  gap: .18rem;
   min-width: 0;
-  padding: clamp(.4rem, .84vw, .75rem);
+  padding: var(--book-card-pad);
   overflow-wrap: anywhere;
 
-  h4 { font-size: clamp(.91rem, 1.62vw, 1.48rem); margin: 0; }
+  h4 {
+    display: -webkit-box;
+    -webkit-box-orient: vertical;
+    -webkit-line-clamp: 2;
+    overflow: hidden;
+    font-size: clamp(.95rem, 1.44vw, 1.38rem);
+    margin: 0;
+  }
   p { margin: 0; }
-  a { color: #294538; text-decoration: none; }
+  a { color: var(--pine); text-decoration: none; }
   a::after { content: ''; position: absolute; inset: 0; }
-  a:hover, a:focus-visible { text-decoration: underline; }
+  a:hover { text-decoration: underline; text-underline-offset: .17em; }
+  a:focus-visible { outline: none; }
+  a:focus-visible::after { outline: 2px solid var(--pine); outline-offset: -2px; }
 }
 
-.reco-category { font-size: .76em; color: #6e482b; }
-.reco-reason, .reco-meta { padding-top: .22em; font-size: .84em; }
-.reco-reason { color: #4f3825; }
-.reco-heat { align-self: center; color: #65361e; font-size: .86em; }
-.rank-marker { color: #714528; font: 700 clamp(.7rem, 1.5vw, 1.5rem) Georgia, serif; text-align: center; }
+.reco-detail-line { display: flex; flex-wrap: wrap; align-items: baseline; justify-content: space-between; gap: .05rem .5rem; }
+.reco-category, .reco-meta { font-size: .77em; color: var(--paper-muted); }
+.reco-category { font-weight: 600; }
+.reco-reason {
+  display: -webkit-box;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 3;
+  overflow: hidden;
+  font-size: .87em;
+  color: var(--paper-body);
+}
+.reco-heat { color: #6b422a; font-size: .83em; font-variant-numeric: tabular-nums; }
+.reco-metrics { display: flex; flex-wrap: wrap; gap: .12rem .65rem; list-style: none; padding: 0; margin: 0; }
+.reco-metrics li { white-space: nowrap; }
+
+.rank-marker {
+  display: grid;
+  place-items: center;
+  width: 100%;
+  aspect-ratio: 1;
+  color: #775233;
+  font: 700 clamp(.84rem, 1.5vw, 1.18rem) / 1 Georgia, serif;
+  border: 1px solid transparent;
+  border-radius: 50%;
+  font-variant-numeric: tabular-nums;
+}
 
 .reco-card--rank {
-  grid-template: minmax(0, 1fr) / 2.05em minmax(3rem, 23%) minmax(0, 1fr);
-  align-items: center;
-  padding: .28em .38em;
+  grid-template: auto / clamp(1.35rem, 3.35vw, 2rem) clamp(3.15rem, 18%, 5rem) minmax(0, 1fr);
+  align-items: start;
+  gap: clamp(.35rem, .92vw, .68rem);
+  padding: .42rem .38rem;
   border-width: 0 0 1px;
   border-radius: 0;
   background: transparent;
   box-shadow: none;
 
-  .reco-cover { aspect-ratio: 4 / 3; border: 1px solid #86593160; border-radius: .16rem; }
-  .reco-caption { padding: .22em 0 .22em .72em; }
+  .rank-marker { margin-top: .15rem; }
+  .reco-cover { aspect-ratio: 5 / 4; border: 1px solid var(--paper-line); border-radius: .2rem; }
+  .reco-caption { gap: .11rem; padding: 0; }
+  .reco-caption h4 { font-size: clamp(.94rem, 1.24vw, 1.16rem); }
 }
 
-@media (max-width: 46rem) {
-  .reco-card--rank {
-    grid-template-columns: 1.45em minmax(2.8rem, 21%) minmax(0, 1fr);
-    .reco-caption { padding-left: .32em; }
+.reco-card--first {
+  border-width: 1px;
+  border-radius: var(--book-card-radius);
+  background: #f5e1ab92;
+
+  .rank-marker {
+    color: #473017;
+    border-color: #a77b3c;
+    background: radial-gradient(ellipse at 30% 20%, #ffe4a1, #d6a95e);
+    box-shadow: inset 0 0 0 2px #f5d38b9c;
   }
 }
+
+@media (width > 58rem) and (height <= 52rem) {
+  .reco-card:not(.reco-card--rank) {
+    .reco-cover { aspect-ratio: 12 / 5; }
+    .reco-caption { padding: .48rem .58rem; }
+    .reco-caption h4 { font-size: clamp(.9rem, 1.3vw, 1.16rem); }
+    .reco-reason { -webkit-line-clamp: 2; }
+  }
+}
+
+@media (prefers-reduced-motion: reduce) { .reco-card { transition: none; } }
 </style>

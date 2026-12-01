@@ -13,7 +13,7 @@ public final class RecommendationModels {
     public enum Mode { PERSONALIZED, POPULAR, EDITORIAL, EMPTY }
 
     public record Heat(long workId, long score, long favoriteCount, long wishlistCount,
-                       long commentCount, long likeCount, long viewCount) {
+                       long commentCount, long likeCount, long viewCount, long playCount, long downloadCount) {
     }
 
     public record WorkEntry(Work work, List<Tag> tags, String addedAt) {

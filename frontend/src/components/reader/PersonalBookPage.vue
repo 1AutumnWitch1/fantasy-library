@@ -14,14 +14,15 @@ const emit = defineEmits<{ markRead: [id?: number] }>()
     <RouterLink v-if="page.number % 2 === 1 && interactive"
       :to="{ name: 'account', query: { next: '/books/personal' } }">登录图书馆 ›</RouterLink>
   </div>
-  <PersonalEntries v-else-if="page.section === 'anime' || (page.section === 'collection' && page.items.length)"
-    :items="page.items" :interactive="interactive" :empty-message="page.message" />
+  <PersonalEntries v-else-if="page.section === 'anime' || page.section === 'collection'"
+    :items="page.items" :interactive="interactive" :empty-message="page.message"
+    :game-shelf="page.section === 'collection' ? { kind: page.collection, total: page.total, recentTitle: page.recentTitle } : undefined" />
   <div v-else-if="page.section === 'history' && page.events.length" class="reader-content">
     <PersonalWatchHistory :events="page.events" :interactive="interactive" />
   </div>
-  <div v-else-if="page.section === 'inbox' && (page.notices.length || page.unread)" class="reader-content">
+  <div v-else-if="page.section === 'inbox'" class="reader-content">
     <PersonalInbox :notices="page.notices" :unread="page.unread" :interactive="interactive"
-      :busy="marking" @mark-read="emit('markRead', $event)" />
+      :busy="marking" :empty-message="page.message" @mark-read="emit('markRead', $event)" />
   </div>
   <p v-else-if="page.message" class="reader-content room-empty">{{ page.message }}</p>
 </template>

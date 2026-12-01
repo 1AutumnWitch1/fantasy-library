@@ -158,7 +158,6 @@ const searchQuery = computed({ get: () => props.search, set: (query: string) => 
   color: var(--paper-body);
   font: clamp(0.84rem, 1.02vw, 1rem) / 1.55 var(--reading-font);
   overscroll-behavior: contain;
-  scrollbar-gutter: stable;
 
   h4 {
     margin-block: 0;

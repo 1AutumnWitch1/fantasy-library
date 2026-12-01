@@ -24,6 +24,11 @@ public final class PreferenceScoring {
 
     public static List<Match> top(List<SavedWork> saved, List<WorkTag> savedTags,
                                   List<CandidateTrait> traits, int limit) {
+        return top(saved, savedTags, traits, Map.of(), limit);
+    }
+
+    public static List<Match> top(List<SavedWork> saved, List<WorkTag> savedTags,
+                                  List<CandidateTrait> traits, Map<Long, Double> hotness, int limit) {
         Map<Long, SavedWork> byId = new HashMap<>();
         Map<WorkType, Signal> types = new EnumMap<>(WorkType.class);
         for (var item : saved) {
@@ -46,10 +51,15 @@ public final class PreferenceScoring {
                 candidates.computeIfAbsent(trait.workId(), ignored -> new ArrayList<>()).add(trait);
             }
         }
-        return candidates.values().stream()
+        var matches = candidates.values().stream()
                 .map(rows -> match(rows, types, tags))
                 .filter(match -> match.score() > 0)
-                .sorted(Comparator.comparingLong(Match::score).thenComparingLong(Match::workId).reversed())
+                .toList();
+        long maximumAffinity = matches.stream().mapToLong(Match::score).max().orElse(1);
+        return matches.stream()
+                .sorted(Comparator.<Match>comparingDouble(match ->
+                        0.55 * match.score() / maximumAffinity + 0.45 * hotness.getOrDefault(match.workId(), 0.0))
+                        .thenComparingLong(Match::workId).reversed())
                 .limit(limit)
                 .toList();
     }

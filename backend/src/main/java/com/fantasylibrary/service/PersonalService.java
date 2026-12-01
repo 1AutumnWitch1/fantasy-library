@@ -2,6 +2,8 @@ package com.fantasylibrary.service;
 
 import com.fantasylibrary.catalog.model.Catalog.Page;
 import com.fantasylibrary.personal.PersonalModels.Inbox;
+import com.fantasylibrary.personal.PersonalModels.NoticeCategory;
+import com.fantasylibrary.personal.PersonalModels.Unread;
 import com.fantasylibrary.personal.PersonalModels.WatchEvent;
 import com.fantasylibrary.persistence.mapper.PersonalMapper;
 import org.springframework.beans.factory.ObjectProvider;
@@ -24,12 +26,16 @@ public class PersonalService {
         return Page.of(offset < total ? db.history(userId, offset, size) : List.of(), page, size, total);
     }
 
-    public Inbox inbox(long userId, int page, int size) {
+    public Inbox inbox(long userId, int page, int size, NoticeCategory category) {
         var db = mapper();
-        long total = db.countNotices(userId, false);
+        long total = db.countNotices(userId, false, category);
         long offset = offset(page, size);
-        return new Inbox(Page.of(offset < total ? db.notices(userId, offset, size) : List.of(), page, size, total),
-                db.countNotices(userId, true));
+        return new Inbox(Page.of(offset < total ? db.notices(userId, offset, size, category) : List.of(), page, size, total),
+                db.countNotices(userId, true, NoticeCategory.ALL));
+    }
+
+    public Unread unread(long userId) {
+        return new Unread(mapper().countNotices(userId, true, NoticeCategory.ALL));
     }
 
     public void markRead(long userId, long noticeId) {

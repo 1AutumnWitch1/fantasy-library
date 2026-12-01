@@ -103,3 +103,16 @@
   }
   .forum-divider { border: 0; height: 1px; background: var(--forum-line); margin: 1.1rem 0; }
 }
+
+
+.notice-highlight, .notification-target {
+  scroll-margin-block: 5rem 1rem;
+  animation: notice-highlight 3s ease-out both;
+}
+@keyframes notice-highlight {
+  from { background-color: #d8b76380; }
+  to { background-color: transparent; }
+}
+@media (prefers-reduced-motion: reduce) {
+  .notice-highlight, .notification-target { animation-timing-function: steps(1, end); }
+}

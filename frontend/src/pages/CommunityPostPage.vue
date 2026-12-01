@@ -6,6 +6,7 @@ import { communityLink, dateLabel, deletePost, getPost, getReaction, isTopic, me
   readId, setReaction, topics, type PostDetail, type Reaction } from '../api/community'
 import { useAccountStore } from '../stores/account'
 import AuthorAvatar from '../components/community/AuthorAvatar.vue'
+import MentionText from '../components/community/MentionText.vue'
 import ForumRoom from '../components/community/ForumRoom.vue'
 import PostComments from '../components/community/PostComments.vue'
 import ReportContent from '../components/community/ReportContent.vue'
@@ -16,7 +17,7 @@ const account=useAccountStore()
 const id=computed(() => readId(route.params.id))
 const previousBook = computed(() => route.query.from === 'personal' || route.query.from === 'recommendations' ? route.query.from : null)
 const back = computed(() => previousBook.value
-  ? { name: 'book', params: { bookId: previousBook.value } }
+  ? { name: 'book', params: { bookId: previousBook.value }, query: previousBook.value === 'personal' ? { chapter: 'inbox' } : {} }
   : communityLink(readId(route.query.workId), isTopic(route.query.topic) ? route.query.topic : undefined))
 const detail=shallowRef<PostDetail | null>(null)
 const reaction=shallowRef<Reaction | null>(null)
@@ -93,7 +94,7 @@ async function erase() {
 
 <template>
   <ForumRoom :back="back" :back-label="previousBook === 'personal' ? '返回私人书架' : previousBook ? '返回推荐书' : undefined">
-    <article v-if="detail" class="forum-sheet manuscript">
+    <article v-if="detail" class="forum-sheet manuscript" :class="{ 'notification-target': route.query.notice && !route.query.comment }">
       <header>
         <p class="forum-topic">{{ topics[detail.post.topic] }}</p>
         <h1>{{ detail.post.title }}</h1>
@@ -106,7 +107,7 @@ async function erase() {
         <RouterLink :to="{name:'work-detail', params:{id:detail.post.workId}}">关联作品《{{ detail.post.workTitle }}》 ›</RouterLink>
       </p>
       <hr class="forum-divider">
-      <p class="forum-body">{{ detail.post.body }}</p>
+      <p class="forum-body"><MentionText :text="detail.post.body" :mentions="detail.post.mentions" /></p>
       <div v-if="detail.images.length" class="forum-images">
         <a v-for="(key, i) in detail.images" :key="key" :href="mediaUrl(key)" target="_blank" rel="noopener">
           <img :src="mediaUrl(key)" :alt="'帖子插图 ' + (i+1)" loading="lazy" decoding="async">
@@ -131,7 +132,7 @@ async function erase() {
       <ReportContent v-if="account.profile" :key="detail.post.id" target="POST" :id="detail.post.id" />
     </article>
     <section v-else class="forum-sheet">
-      <p v-if="loadingError" class="forum-error" role="alert">{{ loadingError }} <button type="button" @click="reload++">重试</button></p>
+      <p v-if="loadingError" class="forum-error" role="alert">{{ route.query.notice ? '这篇手稿暂不可用。' : loadingError }} <button type="button" @click="reload++">重试</button></p>
       <p v-else role="status">正在调阅手稿…</p>
     </section>
     <PostComments v-if="detail" :key="detail.post.id" :thread-id="detail.post.id" />

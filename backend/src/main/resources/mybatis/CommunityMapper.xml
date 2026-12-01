@@ -98,6 +98,24 @@
   <select id="countScreeningThreads" resultType="long">
     SELECT COUNT(*) FROM fl_forum_comment c WHERE <include refid="screeningRootsFilter"/>
   </select>
+  <select id="communityCommentLocation" resultType="com.fantasylibrary.community.CommunityModels$CommentLocation">
+    SELECT 1 + FLOOR((SELECT COUNT(*) FROM fl_forum_comment c
+             WHERE c.post_id = t.post_id AND c.state = 'VISIBLE'
+               AND (c.created_at &lt; t.created_at OR (c.created_at = t.created_at AND c.id &lt; t.id))) / #{pageSize}) AS page,
+           COALESCE(t.thread_root_id, t.id) AS root_comment_id, CAST(NULL AS NUMBER) AS reply_page
+    FROM fl_forum_comment t WHERE t.id = #{targetId} AND t.post_id = #{postId} AND t.state = 'VISIBLE'
+  </select>
+  <select id="screeningCommentLocation" resultType="com.fantasylibrary.community.CommunityModels$CommentLocation">
+    SELECT 1 + FLOOR((SELECT COUNT(*) FROM fl_forum_comment c WHERE <include refid="screeningRootsFilter"/>
+             AND (c.created_at &gt; r.created_at OR (c.created_at = r.created_at AND c.id &gt; r.id))) / #{pageSize}) AS page,
+           r.id AS root_comment_id,
+           CASE WHEN t.thread_root_id IS NOT NULL THEN 1 + FLOOR((SELECT COUNT(*) FROM fl_forum_comment c
+             WHERE c.post_id = t.post_id AND c.thread_root_id = r.id AND c.state = 'VISIBLE'
+               AND (c.created_at &lt; t.created_at OR (c.created_at = t.created_at AND c.id &lt; t.id))) / #{replySize}) END AS reply_page
+    FROM fl_forum_comment t
+    JOIN fl_forum_comment r ON r.id = COALESCE(t.thread_root_id, t.id) AND r.post_id = t.post_id
+    WHERE t.id = #{targetId} AND t.post_id = #{postId} AND t.state = 'VISIBLE'
+  </select>
   <select id="screeningRoots" resultType="com.fantasylibrary.community.CommunityModels$ScreeningComment">
     SELECT <include refid="screeningRows"/>
     FROM (

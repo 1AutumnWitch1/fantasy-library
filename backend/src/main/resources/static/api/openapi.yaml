@@ -977,7 +977,7 @@ paths:
     get:
       tags: [Account]
       operationId: listInbox
-      summary: 分页查询收到的社区消息和未读数
+      summary: 分页查询当前用户收到的通知和全局未读数
       security:
         - LibrarySession: []
       parameters:
@@ -987,6 +987,9 @@ paths:
         - name: size
           in: query
           schema: {type: integer, minimum: 1, maximum: 30, default: 8}
+        - name: category
+          in: query
+          schema: {type: string, enum: [ALL, MENTION, REPLY, LIKE, SYSTEM], default: ALL}
       responses:
         '200':
           description: 当前账号的私人档案
@@ -1006,6 +1009,29 @@ paths:
           $ref: '#/components/responses/AuthRequired'
         '503':
           $ref: '#/components/responses/Unavailable'
+  /api/me/inbox/unread:
+    get:
+      tags: [Account]
+      operationId: countUnreadInbox
+      summary: 查询当前账号的未读通知数量
+      security:
+        - LibrarySession: []
+      responses:
+        '200':
+          description: 未读通知数量
+          content:
+            application/json:
+              schema:
+                allOf:
+                  - $ref: '#/components/schemas/Success'
+                  - type: object
+                    properties:
+                      data:
+                        type: object
+                        required: [unread]
+                        properties:
+                          unread: {type: integer, format: int64, minimum: 0}
+        '401': {$ref: '#/components/responses/AuthRequired'}
   /api/me/inbox/{id}/read:
     put:
       tags: [Account]
@@ -1075,7 +1101,8 @@ paths:
     get:
       tags: [Recommendations]
       operationId: getPersonalRecommendations
-      summary: 按当前账号收藏生成推荐
+      summary: 结合当前账号的追番、观看、收藏和愿望单生成馆员荐读
+      description: 热门榜按作品类型独立计算，与账号偏好无关。
       security:
         - LibrarySession: []
       parameters:
@@ -1636,6 +1663,57 @@ paths:
         '400': {$ref: '#/components/responses/Invalid'}
         '404': {$ref: '#/components/responses/ForumMissing'}
         '503': {$ref: '#/components/responses/Unavailable'}
+  /api/me/mentions:
+    get:
+      tags: [Community]
+      operationId: searchMentionUsers
+      summary: 按用户名或昵称搜索可提及的账号
+      security:
+        - LibrarySession: []
+      parameters:
+        - name: query
+          in: query
+          schema: {type: string, maxLength: 60}
+      responses:
+        '200':
+          description: 最多十个结果，不包含当前账号
+          content:
+            application/json:
+              schema:
+                allOf:
+                  - $ref: '#/components/schemas/Success'
+                  - type: object
+                    properties:
+                      data:
+                        type: array
+                        items: {$ref: '#/components/schemas/MentionUser'}
+        '401': {$ref: '#/components/responses/AuthRequired'}
+  /api/community/posts/{id}/comments/{comment}/location:
+    get:
+      tags: [Community]
+      operationId: locateCommunityComment
+      summary: 查询指定社区评论在列表中的页码
+      parameters:
+        - {name: id, in: path, required: true, schema: {type: integer, format: int64, minimum: 1}}
+        - {name: comment, in: path, required: true, schema: {type: integer, format: int64, minimum: 1}}
+        - {name: pageSize, in: query, schema: {type: integer, minimum: 1, maximum: 30, default: 12}}
+      responses:
+        '200': {$ref: '#/components/responses/CommentLocation'}
+        '404': {description: 帖子或目标评论不可用}
+  /api/works/{id}/comments/{comment}/location:
+    get:
+      tags: [Community]
+      operationId: locateWorkComment
+      summary: 查询番剧或游戏评论的根楼层与回复页码
+      parameters:
+        - {name: id, in: path, required: true, schema: {type: integer, format: int64, minimum: 1}}
+        - {name: comment, in: path, required: true, schema: {type: integer, format: int64, minimum: 1}}
+        - {name: type, in: query, schema: {type: string, enum: [ANIME, GAME], default: ANIME}}
+        - {name: pageSize, in: query, schema: {type: integer, minimum: 1, maximum: 30, default: 10}}
+        - {name: replySize, in: query, schema: {type: integer, minimum: 1, maximum: 30, default: 6}}
+      responses:
+        '200': {$ref: '#/components/responses/CommentLocation'}
+        '404': {description: 作品或目标评论不可用}
   /api/works/{id}/comment-threads:
     get:
       tags: [Community]
@@ -2190,6 +2268,16 @@ components:
       description: 对标题和简介执行不区分大小写的字面包含匹配。空白关键词会忽略。
       schema: {type: string, maxLength: 100}
   responses:
+    CommentLocation:
+      description: 目标评论的位置
+      content:
+        application/json:
+          schema:
+            allOf:
+              - $ref: '#/components/schemas/Success'
+              - type: object
+                properties:
+                  data: {$ref: '#/components/schemas/CommentLocation'}
     AvatarUpdated:
       description: 当前用户资料
       content:
@@ -2515,10 +2603,10 @@ components:
                 $ref: '#/components/schemas/WatchEvent'
     InboxNotice:
       type: object
-      required: [id, kind, actorName, avatarKey, postId, postTitle, screeningWorkId, excerpt, createdAt, read]
+      required: [id, kind, actorName, avatarKey, postId, postTitle, screeningWorkId, excerpt, createdAt, read, targetType, targetId, commentId, rootCommentId, available]
       properties:
         id: {type: integer, format: int64}
-        kind: {type: string, enum: [POST_COMMENT, COMMENT_REPLY, POST_LIKE]}
+        kind: {type: string, enum: [POST_COMMENT, COMMENT_REPLY, POST_LIKE, MENTION, COMMENT_LIKE, SYSTEM]}
         actorName: {type: string}
         avatarKey: {type: string, nullable: true}
         postId: {type: integer, format: int64}
@@ -2527,6 +2615,25 @@ components:
         excerpt: {type: string, nullable: true}
         createdAt: {type: string, format: date-time}
         read: {type: boolean}
+        targetType: {type: string, enum: [COMMUNITY, ANIME, GAME, SYSTEM]}
+        targetId: {type: integer, format: int64, nullable: true}
+        commentId: {type: integer, format: int64, nullable: true}
+        rootCommentId: {type: integer, format: int64, nullable: true}
+        available: {type: boolean}
+    CommentLocation:
+      type: object
+      required: [page, rootCommentId, replyPage]
+      properties:
+        page: {type: integer, format: int64, minimum: 1}
+        rootCommentId: {type: integer, format: int64, minimum: 1}
+        replyPage: {type: integer, format: int64, minimum: 1, nullable: true}
+    MentionUser:
+      type: object
+      required: [id, displayName]
+      properties:
+        id: {type: integer, format: int64, minimum: 1}
+        displayName: {type: string}
+        avatarKey: {type: string, nullable: true}
     PrivateInbox:
       type: object
       required: [page, unread]
@@ -2574,15 +2681,26 @@ components:
                 $ref: '#/components/schemas/RecommendationWork'
               heat:
                 type: object
-                required: [workId, score, favoriteCount, wishlistCount, commentCount, likeCount, viewCount]
+                required: [workId, score, favoriteCount, wishlistCount, commentCount, likeCount, viewCount, playCount, downloadCount]
                 properties:
                   workId: {type: integer, format: int64}
-                  score: {type: integer, format: int64, minimum: 0}
+                  score:
+                    type: integer
+                    format: int64
+                    minimum: 0
+                    maximum: 1000
+                    description: 按作品类型进行对数归一化的加权分数，乘以 1000 后四舍五入。
                   favoriteCount: {type: integer, format: int64, minimum: 0}
                   wishlistCount: {type: integer, format: int64, minimum: 0}
                   commentCount: {type: integer, format: int64, minimum: 0}
                   likeCount: {type: integer, format: int64, minimum: 0}
                   viewCount: {type: integer, format: int64, minimum: 0}
+                  playCount: {type: integer, format: int64, minimum: 0}
+                  downloadCount:
+                    type: integer
+                    format: int64
+                    minimum: 0
+                    description: 由馆藏服务成功发送的完整游戏附件。第三方链接和分段下载未计入。
         newest:
           type: array
           items:
@@ -2617,6 +2735,7 @@ components:
         title: {type: string, maxLength: 100}
         body: {type: string, maxLength: 6000}
         keepImages: {type: array, maxItems: 4, items: {type: string}}
+        mentionUserIds: {type: array, maxItems: 12, items: {type: integer, format: int64, minimum: 1}}
     CommunityPost:
       type: object
       description: 列表中的 body 为摘要，详情中的 body 为完整正文。
@@ -2636,6 +2755,7 @@ components:
         viewCount: {type: integer, format: int64, minimum: 0}
         previewImage: {type: string, nullable: true}
         avatarKey: {type: string, nullable: true}
+        mentions: {type: array, items: {$ref: '#/components/schemas/MentionUser'}}
     ForumDetail:
       type: object
       required: [post, images]
@@ -2653,6 +2773,7 @@ components:
       properties:
         body: {type: string, maxLength: 900}
         parentId: {type: integer, format: int64, minimum: 1, nullable: true}
+        mentionUserIds: {type: array, maxItems: 12, items: {type: integer, format: int64, minimum: 1}}
     ForumComment:
       type: object
       properties:
@@ -2665,6 +2786,7 @@ components:
         parentId: {type: integer, format: int64, nullable: true}
         replyTo: {type: string, nullable: true}
         avatarKey: {type: string, nullable: true}
+        mentions: {type: array, items: {$ref: '#/components/schemas/MentionUser'}}
     Reaction:
       type: object
       required: [liked, count]
@@ -2724,6 +2846,7 @@ components:
         replyCount: {type: integer, format: int64, minimum: 0}
         likeCount: {type: integer, format: int64, minimum: 0}
         liked: {type: boolean}
+        mentions: {type: array, items: {$ref: '#/components/schemas/MentionUser'}}
     ScreeningThread:
       type: object
       required: [comment, replies]

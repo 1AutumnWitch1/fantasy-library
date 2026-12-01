@@ -6,9 +6,10 @@ import ScreeningCommentRow from './ScreeningCommentRow.vue'
 
 const props = defineProps<{
   group: ScreeningThread; workId: number; game?: boolean; member: boolean; refresh: number
+  highlighted?: number; focusTarget?: { id: number; page: number }
   loginTo: { name: string; query: { next: string } }
 }>()
-const emit = defineEmits<{ reply: [comment: ScreeningComment] }>()
+const emit = defineEmits<{ reply: [comment: ScreeningComment]; located: [comment: ScreeningComment]; missing: [] }>()
 const expanded = ref(false)
 const page = ref(1)
 const result = shallowRef<Page<ScreeningComment>>()
@@ -23,6 +24,19 @@ watch(() => props.refresh, () => {
   page.value = Math.max(1, Math.ceil(props.group.comment.replyCount / 6))
   expanded.value = true
 })
+
+watch(() => props.focusTarget, target => {
+  if (!target) return
+  page.value = target.page
+  expanded.value = true
+}, { immediate: true, flush: 'post' })
+
+watch([result, loading, () => props.focusTarget], ([data, busy, target]) => {
+  if (busy || !data || !target || data.page !== target.page) return
+  const selected = data.items.find(item => item.id === target.id)
+  if (selected) emit('located', selected)
+  else emit('missing')
+}, { flush: 'post' })
 
 watch([expanded, page, () => props.member, () => props.refresh, retry], async ([open, number], _, onCleanup) => {
   if (!open) return
@@ -40,7 +54,7 @@ watch([expanded, page, () => props.member, () => props.refresh, retry], async ([
   } finally {
     if (!request.signal.aborted) loading.value = false
   }
-})
+}, { immediate: true })
 
 function toggle() {
   page.value = 1
@@ -54,7 +68,7 @@ function toggle() {
 <template>
   <ol v-if="items.length" class="screening-replies" aria-label="回复">
     <li v-for="item in items" :key="item.id">
-      <ScreeningCommentRow :comment="item" :work-id="workId" :game="game" :login-to="loginTo" @reply="emit('reply', $event)" />
+      <ScreeningCommentRow :comment="item" :highlighted="highlighted === item.id" :work-id="workId" :game="game" :login-to="loginTo" @reply="emit('reply', $event)" />
     </li>
   </ol>
   <div v-if="expanded || group.comment.replyCount > preview.length" class="reply-controls">

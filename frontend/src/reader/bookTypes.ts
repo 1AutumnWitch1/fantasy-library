@@ -75,6 +75,7 @@ export interface CollectionPage extends TitledPage {
 export interface CommunityPage extends TitledPage {
   kind: 'community'
   items: Post[]
+  total?: number
   topic?: Topic
   workId?: number
   message: string
@@ -85,7 +86,8 @@ export type PersonalPage = TitledPage & {
   guest: boolean
   message: string
 } & (
-  { section: 'anime' | 'collection'; items: SavedWork[] }
+  { section: 'anime'; items: SavedWork[] }
+  | { section: 'collection'; items: SavedWork[]; collection: 'wishlist' | 'favorite'; total?: number; recentTitle?: string }
   | { section: 'history'; events: WatchEvent[] }
   | { section: 'inbox'; notices: Notice[]; unread: number }
 )

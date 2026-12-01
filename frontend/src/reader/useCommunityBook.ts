@@ -102,7 +102,8 @@ export function useCommunityBook(reading: { spreadIndex: number }) {
     return {
       left: { kind: 'community', number, title: '馆务公告', items: popular.value, ...filters, message: popularMessage.value },
       right: {
-        kind: 'community', number: number + 1, title: '讨论档案', items: edition?.page.items ?? [], ...filters,
+        kind: 'community', number: number + 1, title: '讨论档案', items: edition?.page.items ?? [],
+        total: edition?.page.total, ...filters,
         message: busy.value ? '正在调阅讨论…' : error.value || '这一页还没有手稿',
       },
     }

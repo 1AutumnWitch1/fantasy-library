@@ -22,6 +22,8 @@ export interface RecommendationFeed {
 export interface WorkHeat {
   workId: number
   score: number
+  playCount?: number
+  downloadCount?: number
   favoriteCount: number
   wishlistCount: number
   commentCount: number

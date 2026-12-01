@@ -1,8 +1,8 @@
 <script setup lang="ts">
-import type { PersonalChapter } from '../../api/personal'
+import { noticeLabels, type NoticeCategory, type PersonalChapter } from '../../api/personal'
 
-defineProps<{ selected: PersonalChapter; unread: number; disabled: boolean }>()
-const emit = defineEmits<{ select: [chapter: PersonalChapter] }>()
+defineProps<{ selected: PersonalChapter; unread: number; disabled: boolean; category: NoticeCategory }>()
+const emit = defineEmits<{ select: [chapter: PersonalChapter]; filter: [category: NoticeCategory] }>()
 const chapters = [
   { id: 'anime', label: '追番' },
   { id: 'games', label: '游戏愿望单' },
@@ -12,6 +12,7 @@ const chapters = [
 </script>
 
 <template>
+  <div class="personal-index">
   <nav class="personal-tabs" aria-label="私人书架目录">
     <button v-for="chapter in chapters" :key="chapter.id" type="button" :disabled="disabled"
       :aria-pressed="selected === chapter.id" @click="emit('select', chapter.id)">
@@ -21,9 +22,17 @@ const chapters = [
       </span>
     </button>
   </nav>
+  <nav v-if="selected === 'inbox'" class="notice-tabs" aria-label="消息分类">
+    <button v-for="(label, key) in noticeLabels" :key="key" type="button" :disabled="disabled"
+      :aria-pressed="category === key" @click="emit('filter', key)">{{ label }}</button>
+  </nav>
+  </div>
 </template>
 
 <style scoped lang="scss">
+.personal-index { display: grid; gap: .35rem; justify-self: center; min-width: 0; }
+.notice-tabs { display: flex; flex-wrap: wrap; justify-content: center; gap: .25rem; }
+.notice-tabs button { min-height: 2.25rem; font-size: .82rem; padding: .22rem .48rem; }
 .personal-tabs {
   display: flex;
   justify-content: center;
@@ -72,7 +81,7 @@ button {
   line-height: 1.35;
 }
 
-@media (max-width: 46rem) {
+@media (max-width: 58rem) {
   .personal-tabs { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); justify-self: stretch; gap: 0.32rem; }
   button { font-size: 0.84rem; padding: 0.35rem 0.45rem; min-height: 2.45rem; white-space: nowrap; }
 }

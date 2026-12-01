@@ -9,6 +9,7 @@ import jakarta.validation.Valid;
 import jakarta.validation.constraints.Max;
 import jakarta.validation.constraints.Min;
 import jakarta.validation.constraints.Positive;
+import jakarta.validation.constraints.Size;
 import org.springframework.core.io.Resource;
 import org.springframework.http.CacheControl;
 import org.springframework.http.HttpStatus;
@@ -50,6 +51,29 @@ public class CommunityController {
             @RequestParam(defaultValue = "1") @Min(1) int page,
             @RequestParam(defaultValue = "12") @Min(1) @Max(30) int size) {
         return ApiResponse.success(community.comments(id, page, size));
+    }
+
+    @GetMapping("/api/community/posts/{id}/comments/{comment}/location")
+    public ResponseEntity<ApiResponse<CommentLocation>> communityCommentLocation(@PathVariable @Positive long id,
+            @PathVariable @Positive long comment, @RequestParam(defaultValue = "12") @Min(1) @Max(30) int pageSize) {
+        return ResponseEntity.ok().cacheControl(CacheControl.noStore())
+                .body(ApiResponse.success(community.communityCommentLocation(id, comment, pageSize)));
+    }
+
+    @GetMapping("/api/works/{id}/comments/{comment}/location")
+    public ResponseEntity<ApiResponse<CommentLocation>> screeningCommentLocation(@PathVariable @Positive long id,
+            @PathVariable @Positive long comment, @RequestParam(defaultValue = "ANIME") WorkType type,
+            @RequestParam(defaultValue = "10") @Min(1) @Max(30) int pageSize,
+            @RequestParam(defaultValue = "6") @Min(1) @Max(30) int replySize) {
+        return ResponseEntity.ok().cacheControl(CacheControl.noStore())
+                .body(ApiResponse.success(community.screeningCommentLocation(id, type, comment, pageSize, replySize)));
+    }
+
+    @GetMapping("/api/me/mentions")
+    public ResponseEntity<ApiResponse<List<MentionUser>>> mentionUsers(@AuthenticationPrincipal Long user,
+            @RequestParam(defaultValue = "") @Size(max = 60) String query) {
+        return ResponseEntity.ok().cacheControl(CacheControl.noStore())
+                .body(ApiResponse.success(community.mentionUsers(user, query)));
     }
 
     @GetMapping("/api/works/{id}/comments")

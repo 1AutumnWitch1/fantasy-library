@@ -7,24 +7,26 @@ export const topics = {
 export type Topic = keyof typeof topics
 export type Target = 'POST' | 'COMMENT'
 export interface Page<T> { items: T[]; page: number; size: number; total: number; totalPages: number }
+export interface MentionUser { id: number; displayName: string; avatarKey: string | null }
+export interface CommentLocation { page: number; rootCommentId: number; replyPage: number | null }
 export interface Post {
   id: number; authorId: number; authorName: string; workId: number | null; workTitle: string | null
   topic: Topic; title: string; body: string; createdAt: string; updatedAt: string
-  likeCount: number; commentCount: number; viewCount: number; previewImage: string | null; avatarKey: string | null
+  likeCount: number; commentCount: number; viewCount: number; previewImage: string | null; avatarKey: string | null; mentions?: MentionUser[]
 }
 export interface PostDetail { post: Post; images: string[] }
 export interface Comment {
   id: number; postId: number; parentId: number | null; replyTo: string | null
-  authorId: number; authorName: string; body: string; createdAt: string; avatarKey: string | null
+  authorId: number; authorName: string; body: string; createdAt: string; avatarKey: string | null; mentions?: MentionUser[]
 }
 export interface ScreeningComment {
   id: number; rootId: number | null; parentId: number | null; replyTo: string | null
   authorName: string | null; avatarKey: string | null; body: string | null; createdAt: string; removed: boolean
-  replyCount: number; likeCount: number; liked: boolean
+  replyCount: number; likeCount: number; liked: boolean; mentions?: MentionUser[]
 }
 export interface ScreeningThread { comment: ScreeningComment; replies: ScreeningComment[] }
 
-export interface Draft { title: string; body: string; topic: Topic; workId: number | null; keepImages: string[] }
+export interface Draft { title: string; body: string; topic: Topic; workId: number | null; keepImages: string[]; mentionUserIds?: number[] }
 export interface Reaction { liked: boolean; count: number }
 interface Created { id: number }
 
@@ -45,6 +47,12 @@ export const listComments = (id: number, page: number, signal?: AbortSignal) =>
 const commentType = (game: boolean) => game ? 'GAME' : undefined
 const commentQuery = (game: boolean) => game ? '?type=GAME' : ''
 const screeningPath = (id: number, member: boolean) => (member ? '/me' : '') + '/works/' + id
+export const findMentionUsers = (query: string, signal: AbortSignal) =>
+  read<MentionUser[]>('/me/mentions', { query }, signal)
+export const locateCommunityComment = (post: number, comment: number, signal: AbortSignal) =>
+  read<CommentLocation>('/community/posts/' + post + '/comments/' + comment + '/location', undefined, signal)
+export const locateScreeningComment = (work: number, comment: number, game: boolean, signal: AbortSignal) =>
+  read<CommentLocation>(screeningPath(work, false) + '/comments/' + comment + '/location', { type: commentType(game) }, signal)
 export const listScreeningThreads = (id: number, page: number, member: boolean, signal: AbortSignal, game = false) =>
   read<Page<ScreeningThread>>(screeningPath(id, member) + '/comment-threads', { page, type: commentType(game) }, signal)
 export const listScreeningReplies = (id: number, root: number, page: number, member: boolean, signal: AbortSignal, game = false) =>
@@ -62,10 +70,10 @@ function upload(draft: Draft, files: File[]) {
 export const publish = (draft: Draft, files: File[]) => write<Created>('POST', '/me/community/posts', upload(draft, files), { timeout: 60000 })
 export const edit = (id: number, draft: Draft, files: File[]) => write<void>('PUT', memberPost(id), upload(draft, files), { timeout: 60000 })
 export const deletePost = (id: number) => write<void>('DELETE', memberPost(id))
-export const addComment = (id: number, body: string, parentId: number | null) =>
-  write<Created>('POST', memberPost(id) + '/comments', { body, parentId })
-export const addScreeningComment = (id: number, body: string, parentId: number | null, game = false) =>
-  write<Created>('POST', screeningPath(id, true) + '/comments' + commentQuery(game), { body, parentId })
+export const addComment = (id: number, body: string, parentId: number | null, mentionUserIds: number[]) =>
+  write<Created>('POST', memberPost(id) + '/comments', { body, parentId, mentionUserIds })
+export const addScreeningComment = (id: number, body: string, parentId: number | null, game = false, mentionUserIds: number[] = []) =>
+  write<Created>('POST', screeningPath(id, true) + '/comments' + commentQuery(game), { body, parentId, mentionUserIds })
 export const likeScreeningComment = (work: number, id: number, liked: boolean, game = false) =>
   write<Reaction>('PUT', screeningPath(work, true) + '/comments/' + id + '/like' + commentQuery(game), { liked })
 export const getReaction = (id: number, signal?: AbortSignal) => read<Reaction>(memberPost(id) + '/like', undefined, signal)

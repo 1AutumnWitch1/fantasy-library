@@ -83,6 +83,10 @@ public interface CommunityMapper {
     @Select("SELECT COUNT(*) FROM fl_forum_comment WHERE post_id = #{postId} AND state = 'VISIBLE'")
     long countComments(long postId);
     List<Comment> comments(@Param("postId") long postId, @Param("offset") long offset, @Param("size") int size);
+    CommentLocation communityCommentLocation(@Param("postId") long postId, @Param("targetId") long targetId,
+                                              @Param("pageSize") int pageSize);
+    CommentLocation screeningCommentLocation(@Param("postId") long postId, @Param("targetId") long targetId,
+                                              @Param("pageSize") int pageSize, @Param("replySize") int replySize);
     @Select("SELECT fl_forum_comment_seq.NEXTVAL FROM dual")
     long nextComment();
     @Select("SELECT post_id, state, parent_id, thread_root_id AS root_id FROM fl_forum_comment WHERE id = #{id}")
@@ -109,7 +113,7 @@ public interface CommunityMapper {
             ON (existing.comment_id = wanted.comment_id AND existing.user_id = wanted.user_id)
             WHEN NOT MATCHED THEN INSERT (comment_id, user_id) VALUES (wanted.comment_id, wanted.user_id)
             """)
-    void likeScreeningComment(@Param("id") long id, @Param("user") long user);
+    int likeScreeningComment(@Param("id") long id, @Param("user") long user);
 
     @Delete("DELETE FROM fl_screening_comment_like WHERE comment_id = #{id} AND user_id = #{user}")
     void unlikeScreeningComment(@Param("id") long id, @Param("user") long user);

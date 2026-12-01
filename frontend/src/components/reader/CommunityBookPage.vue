@@ -2,6 +2,7 @@
 import { useRoute } from 'vue-router'
 import { communityLink, topics, type Topic } from '../../api/community'
 import type { CommunityPage } from '../../reader/bookTypes'
+import { inboxUnread } from '../../reader/useInboxBadge'
 import PostPreview from '../community/PostPreview.vue'
 import { useAccountStore } from '../../stores/account'
 
@@ -13,16 +14,23 @@ const filters = Object.entries(topics) as [Topic, string][]
 
 <template>
   <div v-if="page.number % 2 === 1" class="notice-board reader-content">
-    <div class="notice">
-      <span aria-hidden="true" class="wax-seal">✧</span>
-      <p>{{ page.workId ? '本卷收录与该作品相关的讨论。' : '在这里分享观后感、攻略和馆藏发现。' }}</p>
-      <RouterLink v-if="interactive && page.workId" :to="{ name: 'work-detail', params: { id: page.workId } }">查看相关作品 ›</RouterLink>
-    </div>
-    <div v-if="interactive" class="notice-actions">
-      <RouterLink class="write-manuscript" :to="account.profile ? { name: 'community-new', query: { workId: page.workId, topic: page.topic } }
-        : { name: 'account', query: { next: route.fullPath } }">
-        {{ account.profile ? '撰写手稿' : '登录后发帖' }}
+    <div v-if="interactive || page.workId" class="notice">
+      <RouterLink v-if="interactive && page.workId" class="related-work" :to="{ name: 'work-detail', params: { id: page.workId } }">
+        查看相关作品 ›
       </RouterLink>
+      <div v-if="interactive" class="notice-actions">
+        <RouterLink class="write-manuscript" :to="account.profile ? { name: 'community-new', query: { workId: page.workId, topic: page.topic } }
+          : { name: 'account', query: { next: route.fullPath } }">
+          {{ account.profile ? '撰写手稿' : '登录后发帖' }}
+        </RouterLink>
+        <RouterLink v-if="account.profile" class="notice-inbox"
+          :to="{ name: 'book', params: { bookId: 'personal' }, query: { chapter: 'inbox' } }">
+          收到的消息
+          <span v-if="inboxUnread" class="notice-badge" :aria-label="inboxUnread + ' 条未读'">
+            {{ inboxUnread > 99 ? '99+' : inboxUnread }}
+          </span>
+        </RouterLink>
+      </div>
     </div>
     <nav v-if="interactive" class="notice-topics" aria-label="话题分类">
       <RouterLink :to="communityLink(page.workId)" :aria-current-value="!page.topic ? 'page' : 'false'">全部话题</RouterLink>
@@ -37,67 +45,72 @@ const filters = Object.entries(topics) as [Topic, string][]
           <PostPreview :post="post" :interactive="interactive" :work-id="page.workId" :filter="page.topic" compact />
         </li>
       </ol>
-      <p v-else class="popular-message">{{ page.message }}</p>
+      <p v-else class="archive-empty">{{ page.message }}</p>
     </section>
   </div>
-  <ol v-else-if="page.items.length" class="post-index reader-content">
-    <li v-for="post in page.items" :key="post.id">
-      <PostPreview :post="post" :interactive="interactive" :work-id="page.workId" :filter="page.topic" />
-    </li>
-  </ol>
-  <p v-else class="empty">{{ page.message }}</p>
+  <div v-else class="archive-page reader-content">
+    <div class="archive-summary">
+      <span class="archive-category">{{ page.topic ? topics[page.topic] : '全部话题' }}</span>
+      <span v-if="page.total !== undefined">{{ page.total }} 篇手稿</span>
+    </div>
+    <ol v-if="page.items.length" class="post-index">
+      <li v-for="post in page.items" :key="post.id">
+        <PostPreview :post="post" :interactive="interactive" :work-id="page.workId" :filter="page.topic" />
+      </li>
+    </ol>
+    <p v-else class="archive-empty">{{ page.message }}</p>
+  </div>
 </template>
 
 <style scoped lang="scss">
-.notice-board { display: grid; align-content: start; gap: clamp(0.45rem, 1.4vh, 0.85rem); padding: 0.15rem 0.2rem; }
+.notice-board, .archive-page {
+  display: grid;
+  align-content: start;
+  gap: var(--book-card-gap);
+  padding: .06rem .2rem .32rem .06rem;
+}
 
 .notice {
   display: grid;
-  grid-template-columns: auto minmax(0, 1fr);
+  align-content: start;
+  gap: .42rem;
+}
+
+.notice-actions, .notice-topics, .archive-summary {
+  display: flex;
+  flex-wrap: wrap;
+  gap: .36rem;
   align-items: center;
-  gap: 0.25rem 0.65rem;
-  padding: clamp(0.5rem, 1.2vw, 0.9rem);
-  background: var(--paper-card);
-  border: 1px solid #a88550;
-  border-radius: 0.22rem;
-  box-shadow: 0 2px 6px #65331428;
-  p { margin: 0; color: var(--paper-ink); }
-  a { grid-column: 2; }
 }
 
-.wax-seal {
-  display: grid;
-  place-items: center;
-  grid-row: 1 / span 2;
-  text-shadow: 1px 1px #3d191d;
-  width: 2.1rem;
-  height: 2.1rem;
-  border-radius: 50%;
-  color: #e3bb82;
-  background: #76383c;
-  box-shadow: inset 0 0 0 3px #95534c;
+.notice-actions {
+  justify-content: space-between;
+  gap: .42rem .6rem;
+  padding-bottom: .6rem;
+  border-bottom: 1px solid var(--paper-line);
 }
 
-.notice-actions, .notice-topics { display: flex; flex-wrap: wrap; gap: 0.38rem; align-items: center; }
-a { color: var(--pine); text-underline-offset: 0.2em; }
+a { color: var(--pine); text-underline-offset: .2em; }
 
-.notice-topics a, .write-manuscript {
+.related-work { justify-self: start; }
+
+.notice-topics a, .write-manuscript, .notice-inbox {
   display: inline-flex;
   align-items: center;
   min-height: 2.25rem;
-  padding: 0.25rem 0.62rem;
-  border: 1px solid #9a7544;
-  border-radius: 0.22rem;
-  background: #f9ebc699;
+  padding: .24rem .58rem;
+  border: var(--book-card-border);
+  border-radius: var(--control-radius);
+  background: var(--paper-card);
   color: var(--paper-ink);
-  font-size: 0.88em;
+  font-size: .88em;
   text-decoration: none;
 
-  &:hover { background: #f5deaa; }
+  &:hover { background: var(--book-card-hover); }
 }
 
-.notice-topics a[aria-current="page"], .write-manuscript {
-  color: #f6dcaa;
+.notice-topics a[aria-current='page'], .write-manuscript {
+  color: var(--foil);
   background: var(--pine);
   border-color: var(--brass-frame);
   font-weight: 600;
@@ -105,25 +118,39 @@ a { color: var(--pine); text-underline-offset: 0.2em; }
   &:hover { background: var(--pine-hover); }
 }
 
-.post-index, .popular-posts { list-style: none; padding: 0 0.1rem 0.2rem; display: grid; align-content: start; gap: 0.5rem; }
-.post-index li, .popular-posts li { min-width: 0; }
-.popular-shelf { min-width: 0; }
+.notice-inbox { gap: .33rem; }
+.notice-badge {
+  min-width: 1.42rem;
+  padding: .04rem .24rem;
+  border-radius: 1rem;
+  background: var(--pine);
+  color: var(--foil);
+  font-size: .8em;
+  text-align: center;
+  font-variant-numeric: tabular-nums;
+}
+
+.post-index, .popular-posts { list-style: none; margin: 0; padding: 0; display: grid; align-content: start; gap: var(--book-card-gap); }
+.post-index li, .popular-posts li, .popular-shelf { min-width: 0; }
+
 .popular-title {
   display: flex;
   align-items: center;
-  gap: 0.55rem;
-  margin: 0 0 0.45rem;
-  &::after { content: ''; flex: 1; min-width: 0; height: 1px; background: linear-gradient(90deg, #95724f8a, transparent); }
+  gap: .55rem;
+  margin: 0 0 .48rem;
+  &::after { content: ''; flex: 1; min-width: 0; height: 1px; background: linear-gradient(90deg, var(--paper-line), transparent); }
 }
-.popular-posts { margin: 0; padding-inline: 0; }
-.popular-message { margin: 0; color: var(--paper-muted); font-size: 0.88em; }
-.empty { align-self: center; color: var(--paper-muted); text-align: center; }
 
-@media (max-width: 46rem) {
-  .notice-actions, .notice-topics { align-items: stretch; }
-  .notice-board a { overflow-wrap: anywhere; }
-  .notice { grid-template-columns: minmax(0, 1fr); }
-  .notice a { grid-column: 1; }
-  .wax-seal { grid-row: auto; width: 1.7rem; height: 1.7rem; }
+.archive-summary { gap: .45rem .7rem; color: var(--paper-muted); font-size: .84em; }
+.archive-category { padding: .08rem .52rem; border-radius: 1rem; color: var(--pine); background: #d5d5ab87; font-weight: 650; }
+
+.archive-empty {
+  margin: 0;
+  padding: clamp(1rem, 2.4vw, 1.8rem) var(--book-card-pad);
+  border: 1px dashed var(--paper-line);
+  border-radius: var(--book-card-radius);
+  background: var(--paper-card);
+  color: var(--paper-muted);
+  text-align: center;
 }
 </style>

@@ -2,6 +2,8 @@ package com.fantasylibrary.api;
 
 import com.fantasylibrary.catalog.model.Catalog.Page;
 import com.fantasylibrary.personal.PersonalModels.Inbox;
+import com.fantasylibrary.personal.PersonalModels.NoticeCategory;
+import com.fantasylibrary.personal.PersonalModels.Unread;
 import com.fantasylibrary.personal.PersonalModels.WatchEvent;
 import com.fantasylibrary.service.PersonalService;
 import jakarta.validation.constraints.Max;
@@ -30,8 +32,14 @@ public class PersonalController {
     @GetMapping("/api/me/inbox")
     public ResponseEntity<ApiResponse<Inbox>> inbox(@AuthenticationPrincipal Long user,
             @RequestParam(defaultValue = "1") @Min(1) int page,
-            @RequestParam(defaultValue = "8") @Min(1) @Max(30) int size) {
-        return privateResponse(service.inbox(user, page, size));
+            @RequestParam(defaultValue = "8") @Min(1) @Max(30) int size,
+            @RequestParam(defaultValue = "ALL") NoticeCategory category) {
+        return privateResponse(service.inbox(user, page, size, category));
+    }
+
+    @GetMapping("/api/me/inbox/unread")
+    public ResponseEntity<ApiResponse<Unread>> unread(@AuthenticationPrincipal Long user) {
+        return privateResponse(service.unread(user));
     }
 
     @PutMapping("/api/me/inbox/{id}/read")
