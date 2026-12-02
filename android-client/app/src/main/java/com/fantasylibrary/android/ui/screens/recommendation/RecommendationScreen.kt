@@ -37,20 +37,24 @@ class RecommendationViewModel(private val container: AppContainer) : ViewModel()
     private val _state = MutableStateFlow(State())
     val state = _state.asStateFlow()
     private val retry = MutableStateFlow(0)
+    private val _type = MutableStateFlow<String?>(null)
+    val type = _type.asStateFlow()
+
+    fun selectType(type: String?) { _type.value = type }
 
     init {
         viewModelScope.launch {
             combine(
                 container.settingsRepository.settings.map { it.baseUrl }.distinctUntilChanged(),
                 container.authRepository.session.map { it.signedIn }.distinctUntilChanged(),
-                retry,
-            ) { base, signedIn, _ -> base to signedIn }.collectLatest { (base, signedIn) ->
+                retry, type,
+            ) { base, signedIn, _, type -> Triple(base, signedIn, type) }.collectLatest { (base, signedIn, type) ->
                 _state.value = State(base)
                 if (base.isNotBlank()) {
                     val repo = container.readerRepository
-                    val result = repo.recommendations(base, signedIn)
+                    val result = repo.recommendations(base, signedIn, type)
                     val feed = if (signedIn && result is Outcome.Err && result.failure.kind == FailureKind.UNAUTHORIZED) {
-                        repo.recommendations(base)
+                        repo.recommendations(base, type = type)
                     } else result
                     _state.value = State(base, feed)
                 }
@@ -70,14 +74,20 @@ fun RecommendationScreen(viewModel: RecommendationViewModel, cleartext: Boolean,
     onWork: (Long) -> Unit, onPost: (Long) -> Unit, onSettings: () -> Unit,
 ) {
     val state by viewModel.state.collectAsStateWithLifecycle()
+    val type by viewModel.type.collectAsStateWithLifecycle()
     var channel by rememberSaveable { mutableStateOf(0) }
     val lists = rememberLazyListState()
-    val channels = listOf("为你推荐", "热门榜", "新入馆藏", "活跃讨论")
+    val channels = listOf("馆员荐读", "热门榜", "新入馆藏", "活跃讨论")
     ScrollRoom("推荐", onBack, compact = true) {
         Box(Modifier.fillMaxSize(), contentAlignment = Alignment.TopCenter) {
             Column(Modifier.widthIn(max = 760.dp).fillMaxSize()) {
                 LazyRow(contentPadding = PaddingValues(horizontal = 14.dp), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                     items(channels.size) { index -> ArchiveFilter(channels[index], channel == index) { channel = index } }
+                }
+                Row(Modifier.padding(horizontal = 14.dp), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                    listOf(null to "全部作品", "ANIME" to "追番", "GAME" to "游戏").forEach { (value, label) ->
+                        ArchiveFilter(label, type == value) { viewModel.selectType(value) }
+                    }
                 }
                 when (val result = state.feed) {
                     null -> if (state.base.isBlank()) PageStatus("连接服务器后即可浏览推荐。", actionLabel = "连接设置", action = onSettings)
@@ -96,7 +106,7 @@ fun RecommendationScreen(viewModel: RecommendationViewModel, cleartext: Boolean,
                                         "EDITORIAL" -> "馆员整理的作品"
                                         else -> null
                                     }
-                                    1 -> "按馆内收藏、浏览和讨论排序"
+                                    1 -> "按服务器综合热度排序"
                                     else -> null
                                 })
                             }
@@ -108,9 +118,9 @@ fun RecommendationScreen(viewModel: RecommendationViewModel, cleartext: Boolean,
                                     if (feed.forYou.isEmpty()) item { PageStatus("暂时没有推荐作品。") }
                                 }
                                 1 -> {
-                                    items(feed.popular.distinctBy { it.entry.work.id }, key = { it.entry.work.id }) {
-                                        RecommendationTile(it.entry, state.base, cleartext,
-                                            "${it.heat.favoriteCount} 收藏 · ${it.heat.viewCount} 浏览 · ${it.heat.commentCount} 评论", onWork)
+                                    itemsIndexed(feed.popular.distinctBy { it.entry.work.id }, key = { _, item -> item.entry.work.id }) { rank, item ->
+                                        RecommendationTile(item.entry, state.base, cleartext, item.heat.basis(item.entry.work.type), onWork,
+                                            featured = rank == 0, rank = rank + 1)
                                     }
                                     if (feed.popular.isEmpty()) item { PageStatus("暂时没有热门作品。") }
                                 }
@@ -138,7 +148,7 @@ fun RecommendationScreen(viewModel: RecommendationViewModel, cleartext: Boolean,
 @Composable
 private fun RecommendationTile(
     entry: WorkEntryDto, base: String, cleartext: Boolean, reason: String?, onWork: (Long) -> Unit,
-    featured: Boolean = false,
+    featured: Boolean = false, rank: Int? = null,
 ) {
     val work = entry.work
     val type = if (work.type == "GAME") "游戏" else "追番"
@@ -146,15 +156,15 @@ private fun RecommendationTile(
     ArchiveCard(Modifier.fillMaxWidth(), onClick = { onWork(work.id) }, prominent = featured) {
         Row(Modifier.fillMaxWidth().padding(8.dp), verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-            val width = if (featured) 100.dp else 87.dp
+            val width = if (featured && rank == null) 98.dp else if (rank != null) 60.dp else 82.dp
             CoverArt(MediaUrls.resolve(work.cover?.url, base, cleartext), null, Modifier.width(width).aspectRatio(.76f)
                 .clip(RoundedCornerShape(7.dp)), contentScale = ContentScale.Fit)
             Column(Modifier.weight(1f).padding(end = 3.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                Text(labels, color = InkGreen, style = MaterialTheme.typography.bodySmall, maxLines = 1,
+                Text(if (rank == null) labels else "$rank  ·  $labels", color = InkGreen, style = MaterialTheme.typography.bodySmall, maxLines = 1,
                     overflow = TextOverflow.Ellipsis)
                 Text(work.title, color = PageInk, style = MaterialTheme.typography.titleMedium,
                     fontWeight = FontWeight.SemiBold, maxLines = 2, overflow = TextOverflow.Ellipsis)
-                work.summary?.takeIf { it.isNotBlank() }?.let {
+                work.summary?.takeIf { rank == null && it.isNotBlank() }?.let {
                     Text(it, color = PageInk, style = MaterialTheme.typography.bodySmall, maxLines = 2,
                         overflow = TextOverflow.Ellipsis)
                 }
@@ -165,3 +175,7 @@ private fun RecommendationTile(
         }
     }
 }
+
+private fun HeatDto.basis(type: String) = if (type == "GAME")
+    "$downloadCount 下载 · $favoriteCount 收藏 · $wishlistCount 愿望单"
+else "$playCount 播放 · $commentCount 评论 · $favoriteCount 追番"

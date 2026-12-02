@@ -27,10 +27,11 @@ import com.fantasylibrary.android.di.AppContainer
 import com.fantasylibrary.android.ui.components.*
 import com.fantasylibrary.android.ui.theme.BrassBright
 import com.fantasylibrary.android.ui.theme.InkGreen
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 
 private enum class Section(val title: String) {
-    Anime("我的追番"), Games("游戏收藏"), Wishlist("游戏愿望单"), History("观看记录"), Inbox("消息")
+    Anime("我的追番"), Games("游戏收藏"), Wishlist("游戏愿望单"), History("观看记录"), Inbox("消息中心")
 }
 
 fun watchStatusLabel(status: String?) = when (status) {
@@ -44,7 +45,8 @@ fun watchStatusLabel(status: String?) = when (status) {
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
 fun ProfileScreen(container: AppContainer, onBack: () -> Unit, onLogin: () -> Unit,
-    onSettings: () -> Unit, onWork: (Long) -> Unit, onPost: (Long) -> Unit, openHistory: Boolean = false,
+    onSettings: () -> Unit, onWork: (Long) -> Unit, onNotice: (NoticeDestination) -> Unit,
+    openHistory: Boolean = false, openInbox: Boolean = false, person: ProfileDto? = null,
 ) {
     val settings by container.settingsRepository.settings.collectAsStateWithLifecycle(initialValue = null)
     val session by container.authRepository.session.collectAsStateWithLifecycle()
@@ -52,20 +54,23 @@ fun ProfileScreen(container: AppContainer, onBack: () -> Unit, onLogin: () -> Un
     val cleartext = container.apiClient.allowCleartext
     val repo = container.readerRepository
     val scope = rememberCoroutineScope()
-    var section by rememberSaveable { mutableStateOf(if (openHistory) Section.History else Section.Anime) }
+    var section by rememberSaveable { mutableStateOf(if (openInbox) Section.Inbox else if (openHistory) Section.History else Section.Anime) }
     var retry by remember { mutableIntStateOf(0) }
     var busy by remember { mutableStateOf(false) }
     var message by remember { mutableStateOf<String?>(null) }
-    val profile by produceState<Outcome<ProfileDto>?>(null, base, session.signedIn, retry) {
-        value = if (base.isNotBlank() && session.signedIn) container.authRepository.loadProfile(base) else null
-        val failure = (value as? Outcome.Err)?.failure
-        if (failure?.kind == FailureKind.UNAUTHORIZED) container.authRepository.clearLocal()
+    var unread by remember(base, session.signedIn) { mutableLongStateOf(0L) }
+    LaunchedEffect(base, session.signedIn, section) {
+        if (base.isBlank() || !session.signedIn || section == Section.Inbox) return@LaunchedEffect
+        while (true) {
+            (repo.unread(base) as? Outcome.Ok)?.value?.let { unread = it.unread }
+            delay(35_000)
+        }
     }
     val collection by produceState<Outcome<List<SavedWorkDto>>?>(null, base, session.signedIn, retry) {
         value = if (base.isNotBlank() && session.signedIn) repo.collection(base) else null
     }
 
-    ScrollRoom("个人书架", onBack, compact = true, actions = {
+    ScrollRoom(if (section == Section.Inbox && session.signedIn) "消息中心" else "个人书架", onBack, compact = true, actions = {
         TextButton(onClick = onSettings, colors = ButtonDefaults.textButtonColors(contentColor = BrassBright)) { Text("设置") }
     }) {
         if (!session.signedIn) {
@@ -79,12 +84,11 @@ fun ProfileScreen(container: AppContainer, onBack: () -> Unit, onLogin: () -> Un
             return@ScrollRoom
         }
 
-        val person = (profile as? Outcome.Ok)?.value
         val saved = (collection as? Outcome.Ok)?.value
         val name = person?.displayName?.ifBlank { session.username } ?: session.displayName.ifBlank { session.username }
         Box(Modifier.fillMaxSize(), contentAlignment = Alignment.TopCenter) {
             Column(Modifier.widthIn(max = 760.dp).fillMaxSize()) {
-                ArchiveCard(Modifier.fillMaxWidth().padding(start = 14.dp, end = 14.dp, top = 12.dp), prominent = true) {
+                if (section != Section.Inbox) ArchiveCard(Modifier.fillMaxWidth().padding(start = 14.dp, end = 14.dp, top = 10.dp), prominent = true) {
                     Row(Modifier.fillMaxWidth().padding(horizontal = 11.dp, vertical = 8.dp), verticalAlignment = Alignment.CenterVertically,
                         horizontalArrangement = Arrangement.spacedBy(9.dp)) {
                         ReaderAvatar(person?.avatarKey, base, cleartext, name, Modifier.size(44.dp))
@@ -108,38 +112,45 @@ fun ProfileScreen(container: AppContainer, onBack: () -> Unit, onLogin: () -> Un
                         HorizontalDivider(Modifier.padding(horizontal = 11.dp), color = PageLine.copy(alpha = .27f))
                         FlowRow(Modifier.fillMaxWidth().padding(horizontal = 11.dp, vertical = 8.dp),
                             horizontalArrangement = Arrangement.spacedBy(6.dp), verticalArrangement = Arrangement.spacedBy(5.dp)) {
-                            ArchiveLabel("${saved.count { it.workType == "ANIME" }} 部追番")
+                            ArchiveLabel("${saved.count { it.workType == "ANIME" && it.favorite == 1 }} 部追番")
                             ArchiveLabel("${saved.count { it.workType == "GAME" && it.favorite == 1 }} 游戏收藏")
                             ArchiveLabel("${saved.count { it.workType == "GAME" && it.wishlist == 1 }} 愿望单")
                         }
                     }
                 }
-                if (profile is Outcome.Err) PageButton("重试读取个人资料", { retry++ }, enabled = !busy)
                 LazyRow(contentPadding = PaddingValues(horizontal = 14.dp), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                    items(Section.entries, key = { it.name }) { choice -> ArchiveFilter(choice.title, section == choice) { section = choice } }
+                    items(Section.entries, key = { it.name }) { choice ->
+                        val label = if (choice == Section.Inbox && unread > 0) "消息中心 · ${if (unread > 99) "99+" else unread}" else choice.title
+                        ArchiveFilter(label, section == choice) { section = choice }
+                    }
                 }
                 key(section) {
                     when (section) {
                         Section.History -> HistoryList(container, base, cleartext, onWork)
-                        Section.Inbox -> InboxList(container, base, onWork, onPost)
+                        Section.Inbox -> InboxScreen(container, base, cleartext, onNotice) { unread = it }
                         else -> when (val result = collection) {
                             null -> PageStatus("正在取出私人藏书…", busy = true)
                             is Outcome.Err -> PageStatus(result.failure.readerMessage(), action = { retry++ })
                             is Outcome.Ok -> {
                                 val entries = result.value.filter {
                                     when (section) {
-                                        Section.Anime -> it.workType == "ANIME"
+                                        Section.Anime -> it.workType == "ANIME" && it.favorite == 1
                                         Section.Games -> it.workType == "GAME" && it.favorite == 1
                                         Section.Wishlist -> it.workType == "GAME" && it.wishlist == 1
                                         else -> false
                                     }
                                 }
-                                if (entries.isEmpty()) PageStatus("这一卷暂时没有收藏。")
+                                if (entries.isEmpty()) PageStatus(when (section) {
+                                    Section.Wishlist -> "愿望单暂无游戏。可在游戏档案中加入。"
+                                    Section.Games -> "暂无已收藏的游戏。"
+                                    else -> "暂无追番作品。可在作品档案中追番。"
+                                })
                                 else LazyColumn(Modifier.fillMaxSize(), state = rememberLazyListState(), contentPadding = PaddingValues(start = 14.dp, end = 14.dp, top = 4.dp, bottom = 16.dp),
                                     verticalArrangement = Arrangement.spacedBy(9.dp)) {
-                                    items(entries, key = { it.workId }) { item ->
+                                    item { ArchiveHeading(section.title, "${entries.size} 部 · 按最近更新排序") }
+                                    items(entries.distinctBy { it.workId }, key = { it.workId }) { item ->
                                         val meta = if (item.workType == "ANIME")
-                                            listOfNotNull(watchStatusLabel(item.watchStatus), progressLabel(item.watchedEpisodes, item.episodeCount)).joinToString(" · ")
+                                            progressLabel(item.watchedEpisodes, item.episodeCount)
                                         else if (section == Section.Wishlist) "愿望单" else "已收藏"
                                         PersonalEntry(item.title, item.coverUrl, meta, base, cleartext) { onWork(item.workId) }
                                     }
@@ -187,78 +198,6 @@ private fun HistoryList(container: AppContainer, base: String, cleartext: Boolea
             error != null -> item { PageStatus(error.orEmpty(), action = { retry++ }) }
             busy -> item { PageStatus("正在读取…", busy = true) }
             records.isEmpty() -> item { PageStatus("暂时没有观看记录。") }
-            more -> item { PageButton("加载更多", { page++ }) }
-        }
-    }
-}
-
-@OptIn(ExperimentalLayoutApi::class)
-@Composable
-private fun InboxList(container: AppContainer, base: String, onWork: (Long) -> Unit, onPost: (Long) -> Unit) {
-    var page by remember(base) { mutableIntStateOf(1) }
-    var retry by remember(base) { mutableIntStateOf(0) }
-    var notices by remember(base) { mutableStateOf<List<NoticeDto>>(emptyList()) }
-    var more by remember(base) { mutableStateOf(false) }
-    var unread by remember(base) { mutableLongStateOf(0L) }
-    var error by remember(base) { mutableStateOf<String?>(null) }
-    var busy by remember(base) { mutableStateOf(true) }
-    val scope = rememberCoroutineScope()
-    LaunchedEffect(base, page, retry) {
-        if (base.isBlank()) return@LaunchedEffect
-        busy = true
-        error = null
-        when (val result = container.readerRepository.inbox(base, page)) {
-            is Outcome.Ok -> {
-                val incoming = result.value.page.items
-                val updatedIds = incoming.map { it.id }.toSet()
-                notices = if (page == 1) incoming else notices.filter { it.id !in updatedIds } + incoming
-                more = page < result.value.page.totalPages
-                unread = result.value.unread
-            }
-            is Outcome.Err -> error = result.failure.readerMessage()
-        }
-        busy = false
-    }
-    LazyColumn(Modifier.fillMaxSize(), state = rememberLazyListState(), contentPadding = PaddingValues(start = 14.dp, end = 14.dp, top = 4.dp, bottom = 16.dp),
-        verticalArrangement = Arrangement.spacedBy(9.dp)) {
-        if (unread > 0) item { ArchiveHeading("$unread 条未读消息") }
-        items(notices, key = { it.id }) { notice ->
-            ArchiveCard(Modifier.fillMaxWidth()) {
-                Column(Modifier.padding(horizontal = 11.dp, vertical = 8.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                    Text(notice.postTitle, color = PageInk, style = MaterialTheme.typography.titleMedium,
-                        fontWeight = FontWeight.SemiBold)
-                    Text(notice.actorName, color = InkGreen, style = MaterialTheme.typography.bodySmall)
-                    notice.excerpt?.let {
-                        Text(it, color = PageInk, style = MaterialTheme.typography.bodySmall,
-                            maxLines = 3, overflow = TextOverflow.Ellipsis)
-                    }
-                    Text(notice.createdAt.take(10), color = PageMuted, style = MaterialTheme.typography.labelSmall.copy(letterSpacing = 0.sp))
-                    FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                        if (notice.screeningWorkId != null || notice.postId > 0) PageButton("查看原文", {
-                            if (notice.screeningWorkId != null) onWork(notice.screeningWorkId) else onPost(notice.postId)
-                        })
-                        if (!notice.read) PageButton("标记已读", enabled = !busy, onClick = {
-                            busy = true
-                            scope.launch {
-                                try {
-                                    when (val result = container.readerRepository.markRead(base, notice.id)) {
-                                        is Outcome.Ok -> {
-                                            notices = notices.map { if (it.id == notice.id) it.copy(read = true) else it }
-                                            unread = (unread - 1).coerceAtLeast(0)
-                                        }
-                                        is Outcome.Err -> error = result.failure.readerMessage()
-                                    }
-                                } finally { busy = false }
-                            }
-                        })
-                    }
-                }
-            }
-        }
-        when {
-            error != null -> item { PageStatus(error.orEmpty(), action = { retry++ }) }
-            busy -> item { PageStatus("正在读取…", busy = true) }
-            notices.isEmpty() -> item { PageStatus("暂时没有馆内消息。") }
             more -> item { PageButton("加载更多", { page++ }) }
         }
     }

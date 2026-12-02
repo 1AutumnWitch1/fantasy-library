@@ -77,7 +77,20 @@ class ReaderRepository(private val client: ApiClient, private val auth: AuthRepo
     }
 
     suspend fun history(base: String, page: Int) = callApi("读取观看记录") { client.api(base).history(page) }
-    suspend fun inbox(base: String, page: Int) = callApi("读取消息") { client.api(base).inbox(page) }
+    suspend fun mentionUsers(base: String, query: String) = callApi("查找读者") { client.api(base).mentions(query) }
+    suspend fun commentLocation(base: String, post: Long, id: Long) = callApi("定位评论") {
+        client.api(base).commentLocation(post, id)
+    }
+    suspend fun workCommentLocation(base: String, work: Long, id: Long, type: String?) = callApi("定位作品评论") {
+        client.api(base).workCommentLocation(work, id, type)
+    }
+
+    suspend fun inbox(base: String, page: Int, category: InboxCategory = InboxCategory.ALL) =
+        callApi("读取消息") { client.api(base).inbox(page, category.name) }
+    suspend fun unread(base: String) = callApi("读取未读数量") { client.api(base).unread() }
+    suspend fun markAllRead(base: String) = write(base) { api ->
+        callApiUnit("全部标记已读") { api.markAllRead() }
+    }
     suspend fun markRead(base: String, id: Long) = write(base) { api ->
         callApiUnit("标记已读") { api.markRead(id) }
     }

@@ -25,6 +25,8 @@ import androidx.lifecycle.viewmodel.compose.viewModel
 import com.fantasylibrary.android.data.network.*
 import com.fantasylibrary.android.ui.screens.video.VideoDiscussionViewModel
 import com.fantasylibrary.android.ui.screens.video.WorkDiscussion
+import com.fantasylibrary.android.ui.screens.video.VideoDiscussion
+import androidx.compose.foundation.lazy.rememberLazyListState
 import com.fantasylibrary.android.ui.screens.video.formatClock
 import java.time.OffsetDateTime
 import java.time.ZoneId
@@ -37,13 +39,19 @@ import com.fantasylibrary.android.ui.theme.InkGreen
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
 fun WorkDetailScreen(viewModel: WorkDetailViewModel, container: AppContainer, onBack: () -> Unit, onLogin: () -> Unit,
-    onPlayAnime: (Long) -> Unit, profile: ProfileDto?,
+    onPlayAnime: (Long) -> Unit, profile: ProfileDto?, initialComment: Long? = null, openDiscussion: Boolean = false,
 ) {
     val state by viewModel.state.collectAsStateWithLifecycle()
     val detail = state.detail
     val failure = state.error
     val session by container.authRepository.session.collectAsStateWithLifecycle()
-    ScrollRoom(if (detail?.work?.type == "GAME") "游戏档案" else "作品档案", onBack, backLabel = "返回", compact = true) {
+    var discussionOnly by rememberSaveable(openDiscussion) { mutableStateOf(openDiscussion) }
+    val heading = if (discussionOnly) detail?.work?.title ?: "作品评论" else if (detail?.work?.type == "GAME") "游戏档案" else "作品档案"
+    ScrollRoom(heading, onBack, backLabel = "返回", compact = true, actions = {
+        if (discussionOnly) androidx.compose.material3.TextButton(onClick = { discussionOnly = false }) {
+            Text("档案", color = com.fantasylibrary.android.ui.theme.BrassBright)
+        }
+    }) {
         when {
             state.loading -> PageStatus("正在取出作品档案…", busy = true)
             failure != null -> PageStatus(failure.readerMessage(), action = viewModel::retry)
@@ -184,12 +192,17 @@ fun WorkDetailScreen(viewModel: WorkDetailViewModel, container: AppContainer, on
                         }
                     }
                 }
-                if (detail.game != null) {
-                    val discussion: VideoDiscussionViewModel = viewModel(factory = VideoDiscussionViewModel.factory(container))
-                    val comments by discussion.state.collectAsStateWithLifecycle()
-                    WorkDiscussion(discussion, comments.takeIf { it.workId == work.id } ?: VideoDiscussionViewModel.State(),
+                val discussion: VideoDiscussionViewModel = viewModel(factory = VideoDiscussionViewModel.factory(container))
+                val comments by discussion.state.collectAsStateWithLifecycle()
+                val discussionState = comments.takeIf { it.workId == work.id } ?: VideoDiscussionViewModel.State()
+                if (discussionOnly) {
+                    VideoDiscussion(discussion, discussionState, work.id, state.baseUrl, container.apiClient.allowCleartext,
+                        session.signedIn, rememberLazyListState(), onLogin, game = detail.game != null, target = initialComment,
+                        avatarKey = profile?.avatarKey, displayName = session.displayName)
+                } else {
+                    WorkDiscussion(discussion, discussionState,
                         work.id, state.baseUrl, container.apiClient.allowCleartext, session.signedIn, onLogin,
-                        game = true, avatarKey = profile?.avatarKey, displayName = session.displayName,
+                        game = detail.game != null, avatarKey = profile?.avatarKey, displayName = session.displayName,
                     ) { commentItems, composer ->
                         Box(Modifier.fillMaxSize(), contentAlignment = Alignment.TopCenter) {
                             Column(Modifier.widthIn(max = 820.dp).fillMaxSize()) {
@@ -201,11 +214,6 @@ fun WorkDetailScreen(viewModel: WorkDetailViewModel, container: AppContainer, on
                                 composer()
                             }
                         }
-                    }
-                } else {
-                    Box(Modifier.fillMaxSize(), contentAlignment = Alignment.TopCenter) {
-                        LazyColumn(Modifier.widthIn(max = 820.dp).fillMaxSize(), verticalArrangement = Arrangement.spacedBy(10.dp),
-                            contentPadding = PaddingValues(horizontal = 14.dp, vertical = 12.dp), content = dossier)
                     }
                 }
             }

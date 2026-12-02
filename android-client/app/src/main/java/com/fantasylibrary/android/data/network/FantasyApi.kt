@@ -159,8 +159,24 @@ interface FantasyApi {
     @GET("api/me/reading-history")
     suspend fun history(@Query("page") page: Int): ApiEnvelope<PageDto<WatchEventDto>>
 
+    @GET("api/me/mentions")
+    suspend fun mentions(@Query("query") query: String): ApiEnvelope<List<MentionUserDto>>
+
+    @GET("api/community/posts/{id}/comments/{comment}/location")
+    suspend fun commentLocation(@Path("id") id: Long, @Path("comment") comment: Long): ApiEnvelope<CommentLocationDto>
+
+    @GET("api/works/{id}/comments/{comment}/location")
+    suspend fun workCommentLocation(@Path("id") id: Long, @Path("comment") comment: Long,
+        @Query("type") type: String?): ApiEnvelope<CommentLocationDto>
+
     @GET("api/me/inbox")
-    suspend fun inbox(@Query("page") page: Int): ApiEnvelope<InboxDto>
+    suspend fun inbox(@Query("page") page: Int, @Query("category") category: String? = null): ApiEnvelope<InboxDto>
+
+    @GET("api/me/inbox/unread")
+    suspend fun unread(): ApiEnvelope<UnreadDto>
+
+    @PUT("api/me/inbox/read")
+    suspend fun markAllRead(): ApiEnvelope<JsonElement>
 
     @PUT("api/me/inbox/{id}/read")
     suspend fun markRead(@Path("id") id: Long): ApiEnvelope<JsonElement>

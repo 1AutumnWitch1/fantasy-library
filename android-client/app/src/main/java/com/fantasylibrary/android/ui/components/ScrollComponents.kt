@@ -9,6 +9,7 @@ import androidx.compose.material3.*
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.layout.ContentScale
@@ -39,7 +40,8 @@ fun ScrollRoom(
         Row(Modifier.fillMaxWidth().padding(horizontal = 12.dp).heightIn(min = if (compact) 50.dp else 57.dp),
             verticalAlignment = Alignment.CenterVertically) {
             TextButton(onClick = onBack, colors = ButtonDefaults.textButtonColors(contentColor = BrassBright)) { Text("‹ $backLabel") }
-            Text(title, color = Parchment, style = MaterialTheme.typography.titleLarge, modifier = Modifier.weight(1f).padding(start = 5.dp))
+            Text(title, color = Parchment, style = MaterialTheme.typography.titleLarge, maxLines = 2,
+                overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f).padding(start = 5.dp))
             actions()
         }
         header()

@@ -18,22 +18,49 @@ class VideoDiscussionViewModel(private val container: AppContainer) : ViewModel(
     data class State(val workId: Long = 0, val threads: List<ScreeningThreadDto> = emptyList(), val total: Long? = null,
         val page: Int = 0, val more: Boolean = true, val loading: Boolean = false,
         val replies: Map<Long, Replies> = emptyMap(), val error: Failure? = null,
+        val targeted: ScreeningCommentDto? = null, val targetMissing: Boolean = false,
         val sending: Boolean = false, val writeError: Failure? = null, val likesPending: Set<Long> = emptySet())
 
-    private data class Watch(val base: String, val work: Long, val member: Boolean, val type: String?)
+    private data class Watch(val base: String, val work: Long, val member: Boolean, val type: String?, val target: Long?)
     private val _state = MutableStateFlow(State())
     val state = _state.asStateFlow()
     private var watch: Watch? = null
     private var reads: Job? = null
-    private val repository get() = container.readerRepository
+    internal val repository get() = container.readerRepository
 
-    fun load(base: String, work: Long, member: Boolean, type: String? = null) {
-        val next = Watch(base, work, member, type)
+    fun load(base: String, work: Long, member: Boolean, type: String? = null, target: Long? = null) {
+        val next = Watch(base, work, member, type, target)
         if (base.isBlank() || work <= 0 || next == watch) return
         reads?.cancel()
         watch = next
         _state.value = State(workId = work)
-        loadPage()
+        if (target == null) loadPage() else loadTarget(next, target)
+    }
+
+    private fun loadTarget(current: Watch, id: Long) {
+        _state.update { it.copy(loading = true) }
+        reads = viewModelScope.launch {
+            val location = (repository.workCommentLocation(current.base, current.work, id, current.type) as? Outcome.Ok)?.value
+            val page = location?.let {
+                (repository.screeningThreads(current.base, current.work, it.page, current.member, current.type) as? Outcome.Ok)?.value
+            }
+            val thread = page?.items?.firstOrNull { it.comment.id == location.rootCommentId }
+            val replies = location?.replyPage?.let {
+                (repository.screeningReplies(current.base, current.work, location.rootCommentId, it, current.member, current.type)
+                    as? Outcome.Ok)?.value
+            }
+            val comment = if (location?.replyPage == null) thread?.comment else replies?.items?.firstOrNull { it.id == id }
+            if (watch !== current) return@launch
+            if (page == null || thread == null || comment == null || comment.removed) {
+                _state.update { it.copy(loading = false, targetMissing = true) }
+                loadPage()
+            } else {
+                _state.update { it.copy(threads = page.items, total = page.total, page = page.page,
+                    more = page.page < page.totalPages, loading = false, targeted = comment,
+                    replies = if (replies == null) emptyMap() else mapOf(thread.comment.id to
+                        Replies(replies.items, replies.page, replies.page < replies.totalPages))) }
+            }
+        }
     }
 
     fun loadPage() {
@@ -75,12 +102,12 @@ class VideoDiscussionViewModel(private val container: AppContainer) : ViewModel(
         }
     }
 
-    fun post(body: String, parent: Long?, onSuccess: () -> Unit) {
+    fun post(body: String, parent: Long?, mentions: List<Long>, onSuccess: () -> Unit) {
         val current = watch ?: return
         if (!current.member || body.isBlank() || _state.value.sending) return
         _state.update { it.copy(sending = true, writeError = null) }
         viewModelScope.launch {
-            val result = repository.screeningComment(current.base, current.work, CommentDraft(body.trim(), parent), current.type)
+            val result = repository.screeningComment(current.base, current.work, CommentDraft(body.trim(), parent, mentions), current.type)
             if (watch !== current) return@launch
             when (result) {
                 is Outcome.Ok -> {

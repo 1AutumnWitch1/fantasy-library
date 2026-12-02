@@ -36,6 +36,7 @@ fun ComposePostScreen(container: AppContainer, onBack: () -> Unit, onLogin: () -
     val scope = rememberCoroutineScope()
     var title by rememberSaveable { mutableStateOf("") }
     var body by rememberSaveable { mutableStateOf("") }
+    var mentions by remember { mutableStateOf<List<MentionUserDto>>(emptyList()) }
     var topic by rememberSaveable { mutableStateOf(Topic.GENERAL) }
     var images by remember { mutableStateOf<List<Uri>>(emptyList()) }
     var error by remember { mutableStateOf<String?>(null) }
@@ -56,7 +57,8 @@ fun ComposePostScreen(container: AppContainer, onBack: () -> Unit, onLogin: () -
                 items(Topic.entries, key = { it.name }) { option -> PageChip(option.label, topic == option) { topic = option } }
             }
             PageField(title, { title = it.take(100) }, "标题", Modifier.fillMaxWidth())
-            PageField(body, { body = it.take(6000) }, "正文", Modifier.fillMaxWidth().heightIn(min = 150.dp), singleLine = false)
+            MentionField(body, { body = it }, mentions, { mentions = it }, container.readerRepository,
+                settings?.baseUrl.orEmpty(), "正文", 6000, !busy, Modifier.heightIn(min = 120.dp))
             Row {
                 PageButton(if (images.isEmpty()) "添加图片" else "已选 ${images.size} 张图片", { picker.launch("image/*") }, enabled = !busy)
                 if (images.isNotEmpty()) PageButton("移除配图", { images = emptyList() }, enabled = !busy)
@@ -72,7 +74,7 @@ fun ComposePostScreen(container: AppContainer, onBack: () -> Unit, onLogin: () -
                         scope.launch {
                             try {
                                 val attachments = withContext(Dispatchers.IO) { images.mapIndexed { i, uri -> imagePart(resolver, uri, i) } }
-                                when (val result = container.readerRepository.publish(base, PostDraft(title.trim(), body.trim(), topic.name), attachments)) {
+                                when (val result = container.readerRepository.publish(base, PostDraft(title.trim(), body.trim(), topic.name, mentions.map { it.id }), attachments)) {
                                     is Outcome.Ok -> onPublished(result.value.id)
                                     is Outcome.Err -> error = result.failure.readerMessage()
                                 }

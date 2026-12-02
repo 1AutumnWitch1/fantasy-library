@@ -15,13 +15,21 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.unit.dp
 import com.fantasylibrary.android.data.network.ScreeningCommentDto
+import com.fantasylibrary.android.data.network.MentionUserDto
 import com.fantasylibrary.android.ui.components.*
 
 @Composable
 fun VideoDiscussion(viewModel: VideoDiscussionViewModel, state: VideoDiscussionViewModel.State,
     work: Long, base: String, cleartext: Boolean, signedIn: Boolean, list: LazyListState, onLogin: () -> Unit,
+    game: Boolean = false, target: Long? = null, avatarKey: String? = null, displayName: String = "",
 ) {
-    WorkDiscussion(viewModel, state, work, base, cleartext, signedIn, onLogin) { comments, composer ->
+    val targeted = state.targeted
+    LaunchedEffect(target, targeted?.id) {
+        if (target == null || targeted == null) return@LaunchedEffect
+        val index = state.threads.indexOfFirst { it.comment.id == (targeted.rootId ?: targeted.id) }
+        if (index >= 0) list.scrollToItem(index + 1)
+    }
+    WorkDiscussion(viewModel, state, work, base, cleartext, signedIn, onLogin, game, avatarKey, displayName, target) { comments, composer ->
         Column(Modifier.fillMaxSize()) {
             LazyColumn(Modifier.weight(1f).fillMaxWidth(), state = list, contentPadding = PaddingValues(14.dp),
                 verticalArrangement = Arrangement.spacedBy(10.dp), content = comments)
@@ -34,14 +42,16 @@ fun VideoDiscussion(viewModel: VideoDiscussionViewModel, state: VideoDiscussionV
 fun WorkDiscussion(
     viewModel: VideoDiscussionViewModel, state: VideoDiscussionViewModel.State,
     work: Long, base: String, cleartext: Boolean, signedIn: Boolean, onLogin: () -> Unit,
-    game: Boolean = false, avatarKey: String? = null, displayName: String = "",
+    game: Boolean = false, avatarKey: String? = null, displayName: String = "", target: Long? = null,
     content: @Composable (LazyListScope.() -> Unit, @Composable () -> Unit) -> Unit,
 ) {
     var editor by rememberSaveable(work) { mutableStateOf(false) }
     var parent by rememberSaveable(work) { mutableStateOf<Long?>(null) }
     var replyName by rememberSaveable(work) { mutableStateOf("") }
     var draft by rememberSaveable(work) { mutableStateOf("") }
-    LaunchedEffect(base, work, signedIn, game) { viewModel.load(base, work, signedIn, if (game) "GAME" else null) }
+    var mentions by remember(work) { mutableStateOf<List<MentionUserDto>>(emptyList()) }
+    var opened by rememberSaveable(work, target) { mutableStateOf(false) }
+    LaunchedEffect(base, work, signedIn, game, target) { viewModel.load(base, work, signedIn, if (game) "GAME" else "ANIME", target) }
 
     val reply: (ScreeningCommentDto?) -> Unit = { target ->
         if (!signedIn) onLogin()
@@ -52,25 +62,33 @@ fun WorkDiscussion(
             editor = true
         }
     }
+    LaunchedEffect(state.targeted?.id, signedIn) {
+        val selected = state.targeted
+        if (signedIn && !opened && selected != null) {
+            opened = true
+            reply(selected)
+        }
+    }
     val like: (ScreeningCommentDto) -> Unit = { if (signedIn) viewModel.like(it) else onLogin() }
 
     val comments: LazyListScope.() -> Unit = {
         item {
             val count = state.total?.let { " · $it" }.orEmpty()
-            if (game) ArchiveHeading("游戏评论$count", "按最新排序")
-            else ScrollHeading("番剧评论$count", "按最新排序 · 同一番剧的各集共享讨论")
+            ArchiveHeading(if (game) "游戏评论$count" else "番剧评论$count",
+                if (game) "最新" else "最新 · 同一番剧各集共享评论")
+            if (state.targetMissing) PageStatus("这条评论已删除或暂不可用。")
         }
         items(state.threads, key = { it.comment.id }) { thread ->
             val root = thread.comment.id
             val loaded = state.replies[root]
             val replies = loaded?.items?.takeIf { it.isNotEmpty() } ?: thread.replies
             Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                CommentLine(thread.comment, base, cleartext, thread.comment.id in state.likesPending, reply, like)
+                CommentLine(thread.comment, base, cleartext, thread.comment.id in state.likesPending, reply, like, state.targeted?.id == thread.comment.id)
                 if (replies.isNotEmpty() || thread.comment.replyCount > 0) {
                     Column(Modifier.padding(start = 39.dp).fillMaxWidth()
                         .background(PageCard, RoundedCornerShape(8.dp)).padding(8.dp)) {
                         replies.forEach { comment ->
-                            CommentLine(comment, base, cleartext, comment.id in state.likesPending, reply, like)
+                            CommentLine(comment, base, cleartext, comment.id in state.likesPending, reply, like, state.targeted?.id == comment.id)
                         }
                         if (loaded?.loading == true) Text("正在加载回复…", color = PageMuted)
                         else if (loaded?.error != null) PageButton("重试读取回复", { viewModel.moreReplies(root) })
@@ -93,7 +111,7 @@ fun WorkDiscussion(
         if (game) HorizontalDivider(color = PageLine.copy(alpha = .38f))
         Row(Modifier.fillMaxWidth().background(PageCard).padding(horizontal = 12.dp, vertical = 2.dp),
             verticalAlignment = Alignment.CenterVertically) {
-            if (game && signedIn) {
+            if (avatarKey != null && signedIn) {
                 ReaderAvatar(avatarKey, base, cleartext, displayName, Modifier.size(34.dp))
                 Spacer(Modifier.width(8.dp))
             }
@@ -109,40 +127,30 @@ fun WorkDiscussion(
     }
 
     if (editor && signedIn) {
-        AlertDialog(
-            onDismissRequest = { if (!state.sending) editor = false },
-            containerColor = PagePaper,
-            titleContentColor = PageInk,
-            title = { Text(if (replyName.isBlank()) "发表评论" else "回复 $replyName") },
-            text = {
-                Column(verticalArrangement = Arrangement.spacedBy(7.dp)) {
-                    PageField(draft, { draft = it.take(900) }, if (game) hint else "评论内容", Modifier.fillMaxWidth(), singleLine = false)
-                    state.writeError?.let { Text(it.readerMessage(), color = PageMuted) }
-                }
-            },
-            confirmButton = {
-                PageButton(if (state.sending) "发送中…" else "发送", enabled = draft.isNotBlank() && !state.sending, emphasized = true,
-                    onClick = { viewModel.post(draft, parent) { draft = ""; editor = false } })
-            },
-            dismissButton = { PageButton("取消", enabled = !state.sending, onClick = { editor = false }) },
+        CommentDraftDialog(
+            title = if (replyName.isBlank()) "发表评论" else "回复 $replyName",
+            body = draft, change = { draft = it }, mentions = mentions, updateMentions = { mentions = it },
+            repo = viewModel.repository, base = base, sending = state.sending, error = state.writeError?.readerMessage(),
+            onSend = { viewModel.post(draft, parent, mentions.map { it.id }) { draft = ""; mentions = emptyList(); editor = false } },
+            onDismiss = { editor = false },
         )
     }
 }
 
 @Composable
 private fun CommentLine(comment: ScreeningCommentDto, base: String, cleartext: Boolean, pending: Boolean,
-    onReply: (ScreeningCommentDto) -> Unit, onLike: (ScreeningCommentDto) -> Unit,
+    onReply: (ScreeningCommentDto) -> Unit, onLike: (ScreeningCommentDto) -> Unit, highlighted: Boolean,
 ) {
-    Row(Modifier.fillMaxWidth().padding(vertical = 5.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+    Column(Modifier.fillMaxWidth().highlightComment(highlighted).padding(horizontal = 5.dp, vertical = 5.dp),
+        verticalArrangement = Arrangement.spacedBy(3.dp)) {
         val name = comment.authorName.orEmpty()
-        ReaderAvatar(comment.avatarKey, base, cleartext, name, Modifier.size(31.dp))
-        Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(3.dp)) {
-            Text(name.ifBlank { if (comment.removed) "已移除的评论" else "馆内读者" }, color = PageMuted,
-                style = MaterialTheme.typography.titleSmall)
+        CommentAuthor(name.ifBlank { if (comment.removed) "已移除的评论" else "馆内读者" },
+            comment.avatarKey, base, cleartext, enabled = !comment.removed)
+        Column(Modifier.padding(start = 36.dp), verticalArrangement = Arrangement.spacedBy(3.dp)) {
             comment.replyTo?.takeIf { it.isNotBlank() }?.let {
                 Text("回复 $it", color = PageMuted, style = MaterialTheme.typography.labelSmall)
             }
-            Text(comment.body ?: "该评论已移除。", color = PageInk, style = MaterialTheme.typography.bodyMedium)
+            MentionText(comment.body ?: "该评论已移除。", comment.mentions)
             Text(comment.createdAt.take(16).replace('T', ' '), color = PageMuted, style = MaterialTheme.typography.labelSmall)
             if (!comment.removed) Row(verticalAlignment = Alignment.CenterVertically) {
                 PageButton("回复", { onReply(comment) })
