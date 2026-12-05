@@ -21,6 +21,7 @@ enum class Topic(val label: String) {
 @Serializable data class CommentDto(
     val id: Long, val authorName: String, val body: String, val createdAt: String,
     val avatarKey: String? = null, val replyTo: String? = null, val mentions: List<MentionUserDto> = emptyList(),
+    val authorId: Long? = null,
 )
 @Serializable data class PostDraft(val title: String, val body: String, val topic: String, val mentionUserIds: List<Long> = emptyList())
 @Serializable data class CommentDraft(val body: String, val parentId: Long? = null, val mentionUserIds: List<Long> = emptyList())

@@ -17,7 +17,7 @@ data class ServerAddress(
     val isCleartext: Boolean get() = scheme.equals("http", ignoreCase = true)
 
     companion object {
-        const val DEFAULT_HTTP_PORT = 8080
+        const val DEFAULT_HTTP_PORT = 80
         const val DEFAULT_HTTPS_PORT = 443
 
         private val HOST_PATTERN = Regex("^[A-Za-z0-9]([A-Za-z0-9._-]{0,251}[A-Za-z0-9])?$")

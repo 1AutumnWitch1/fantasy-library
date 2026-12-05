@@ -1,9 +1,6 @@
 package com.fantasylibrary.android.ui.screens.personal
 
 import androidx.compose.foundation.layout.*
-import androidx.compose.foundation.rememberScrollState
-import androidx.compose.foundation.verticalScroll
-import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.rememberLazyListState
@@ -62,12 +59,23 @@ class ReaderIdentityViewModel(private val container: AppContainer) : ViewModel()
     fun refresh() { retry.update { it + 1 } }
 
     fun saveProfile(name: String, bio: String, onDone: (Outcome<ProfileDto>) -> Unit) {
+        if (name.isBlank()) return
+        changeProfile(onDone) { base -> container.readerRepository.updateProfile(base, ProfileEditDto(name.trim(), bio.trim())) }
+    }
+
+    fun saveAvatar(bytes: ByteArray?, png: Boolean, onDone: (Outcome<ProfileDto>) -> Unit) {
+        changeProfile(onDone) { base -> container.readerRepository.changeAvatar(base, bytes, png) }
+    }
+
+    private fun changeProfile(onDone: (Outcome<ProfileDto>) -> Unit, call: suspend (String) -> Outcome<ProfileDto>) {
         val current = _state.value
-        if (current.profile == null || name.isBlank()) return
+        if (current.profile == null || !current.signedIn) return
         viewModelScope.launch {
-            val result = container.readerRepository.updateProfile(current.base, ProfileEditDto(name.trim(), bio.trim()))
+            val result = call(current.base)
             val active = _state.value
-            if (active.profile?.id == current.profile.id && active.base == current.base && result is Outcome.Ok) {
+            if (active.profile?.id == current.profile.id && active.base == current.base && result is Outcome.Ok &&
+                container.authRepository.session.value.signedIn) {
+                container.authRepository.updateLocalProfile(result.value)
                 _state.value = active.copy(profile = result.value, failure = null)
             }
             onDone(result)
@@ -159,43 +167,6 @@ fun ReaderIdentityScreen(identity: ReaderIdentityViewModel.State, posts: ReaderI
                     }
                 }
             }
-        }
-    }
-}
-
-@Composable
-fun ReaderSettingsScreen(identity: ReaderIdentityViewModel.State, viewModel: ReaderIdentityViewModel,
-    onBack: () -> Unit, onConnection: () -> Unit,
-) {
-    val profile = identity.profile
-    var name by rememberSaveable(profile?.id) { mutableStateOf(profile?.displayName.orEmpty()) }
-    var bio by rememberSaveable(profile?.id) { mutableStateOf(profile?.bio.orEmpty()) }
-    var busy by remember { mutableStateOf(false) }
-    var status by remember { mutableStateOf<String?>(null) }
-    ScrollRoom("个人设置", onBack, backLabel = "返回") {
-        Column(Modifier.fillMaxSize().imePadding().verticalScroll(rememberScrollState()).padding(16.dp),
-            verticalArrangement = Arrangement.spacedBy(12.dp)) {
-            if (profile != null) {
-                ScrollHeading("编辑资料")
-                PageField(name, { name = it.take(60) }, "昵称", Modifier.fillMaxWidth())
-                PageField(bio, { bio = it.take(240) }, "简介", Modifier.fillMaxWidth(), singleLine = false)
-                PageButton("保存个人资料", enabled = name.isNotBlank() && !busy, emphasized = true, onClick = {
-                    busy = true
-                    viewModel.saveProfile(name, bio) { result ->
-                        busy = false
-                        status = when (result) {
-                            is Outcome.Ok -> "个人资料已保存。"
-                            is Outcome.Err -> result.failure.readerMessage()
-                        }
-                    }
-                })
-                status?.let { Text(it, color = PageMuted) }
-                PageButton("退出登录", enabled = !busy, onClick = {
-                    busy = true
-                    viewModel.signOut { onBack() }
-                })
-            }
-            PageButton("连接设置", onConnection)
         }
     }
 }

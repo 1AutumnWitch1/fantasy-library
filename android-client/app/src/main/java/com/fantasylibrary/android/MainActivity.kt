@@ -6,6 +6,8 @@ import androidx.activity.SystemBarStyle
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
 import androidx.lifecycle.lifecycleScope
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import com.fantasylibrary.android.data.settings.AppSettings
 import com.fantasylibrary.android.ui.AppNavHost
 import com.fantasylibrary.android.ui.theme.LibraryTheme
 import kotlinx.coroutines.Dispatchers
@@ -22,6 +24,9 @@ class MainActivity : ComponentActivity() {
                 lifecycleScope.launch(Dispatchers.IO) { container.settingsRepository.saveBaseUrl(preset) }
             }
         }
-        setContent { LibraryTheme { AppNavHost(container) } }
+        setContent {
+            val settings = container.settingsRepository.settings.collectAsStateWithLifecycle(AppSettings())
+            LibraryTheme(settings.value.theme) { AppNavHost(container) }
+        }
     }
 }

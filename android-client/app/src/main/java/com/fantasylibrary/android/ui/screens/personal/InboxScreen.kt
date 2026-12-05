@@ -20,7 +20,6 @@ import androidx.lifecycle.repeatOnLifecycle
 import com.fantasylibrary.android.data.network.*
 import com.fantasylibrary.android.di.AppContainer
 import com.fantasylibrary.android.ui.components.*
-import com.fantasylibrary.android.ui.theme.InkGreen
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.sync.Mutex
@@ -143,7 +142,7 @@ fun InboxScreen(container: AppContainer, base: String, cleartext: Boolean,
                         Row(Modifier.fillMaxWidth().padding(10.dp), horizontalArrangement = Arrangement.spacedBy(9.dp)) {
                             ReaderAvatar(notice.avatarKey, base, cleartext, notice.actorName, Modifier.size(36.dp))
                             Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                                Text(notice.actorName + " · " + notice.kindLabel(), color = InkGreen,
+                                Text(notice.actorName + " · " + notice.kindLabel(), color = PageAccent,
                                     style = MaterialTheme.typography.labelMedium)
                                 Text(notice.postTitle, color = PageInk, style = MaterialTheme.typography.titleSmall,
                                     fontWeight = FontWeight.SemiBold, maxLines = 2, overflow = TextOverflow.Ellipsis)

@@ -7,6 +7,7 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.*
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.staticCompositionLocalOf
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.text.style.TextOverflow
@@ -20,13 +21,20 @@ import coil.compose.AsyncImage
 import com.fantasylibrary.android.R
 import com.fantasylibrary.android.data.network.Failure
 import com.fantasylibrary.android.data.network.MediaUrls
+import com.fantasylibrary.android.data.network.ProfileDto
 import com.fantasylibrary.android.ui.theme.*
 
-val PagePaper = Color(0xFFF0DEB6)
-val PageInk = Color(0xFF30231A)
-val PageMuted = Color(0xFF654B35)
-val PageLine = Color(0xFFAB8859)
-val PageCard = Color(0xEAF9EAC9)
+val PagePaper: Color @Composable get() = if (LocalLibraryDark.current) Color(0xFF29231B) else Color(0xFFF0DEB6)
+val PageInk: Color @Composable get() = if (LocalLibraryDark.current) Color(0xFFF1E6CD) else Color(0xFF30231A)
+val PageMuted: Color @Composable get() = if (LocalLibraryDark.current) Color(0xFFD0B99A) else Color(0xFF654B35)
+val PageLine: Color @Composable get() = if (LocalLibraryDark.current) Color(0xFFBA9A68) else Color(0xFFAB8859)
+val PageCard: Color @Composable get() = if (LocalLibraryDark.current) Color(0xFF3B3125) else Color(0xEAF9EAC9)
+val PageAccent: Color @Composable get() = if (LocalLibraryDark.current) Color(0xFFD6C384) else InkGreen
+val LocalReaderIdentity = staticCompositionLocalOf<Pair<String, ProfileDto>?> { null }
+
+@Composable
+fun currentReader(baseUrl: String, authorId: Long? = null): ProfileDto? =
+    LocalReaderIdentity.current?.takeIf { (base, profile) -> base == baseUrl && (authorId == null || profile.id == authorId) }?.second
 
 @Composable
 fun ScrollRoom(
@@ -47,7 +55,8 @@ fun ScrollRoom(
         header()
         Box(Modifier.fillMaxWidth().height(if (compact) 1.dp else 2.dp).background(BrassDim))
         Box(Modifier.weight(1f).fillMaxWidth().background(PagePaper)) {
-            Image(painterResource(R.drawable.scroll_paper), null, Modifier.matchParentSize(), contentScale = ContentScale.Crop, alpha = .20f)
+            Image(painterResource(R.drawable.scroll_paper), null, Modifier.matchParentSize(), contentScale = ContentScale.Crop,
+                alpha = if (LocalLibraryDark.current) .05f else .20f)
             Column(Modifier.fillMaxSize(), content = content)
         }
     }
@@ -69,7 +78,7 @@ fun PageButton(label: String, onClick: () -> Unit, enabled: Boolean = true, emph
             colors = ButtonDefaults.buttonColors(containerColor = InkGreen, contentColor = Parchment)) { Text(label) }
     } else {
         TextButton(onClick = onClick, enabled = enabled,
-            colors = ButtonDefaults.textButtonColors(contentColor = InkGreen)) { Text(label) }
+            colors = ButtonDefaults.textButtonColors(contentColor = PageAccent)) { Text(label) }
     }
 }
 
@@ -85,9 +94,9 @@ fun PageChip(label: String, selected: Boolean, onClick: () -> Unit) {
 fun PageField(value: String, onChange: (String) -> Unit, label: String, modifier: Modifier = Modifier, singleLine: Boolean = true) {
     OutlinedTextField(value, onChange, modifier, label = { Text(label) }, singleLine = singleLine,
         shape = RoundedCornerShape(8.dp), colors = OutlinedTextFieldDefaults.colors(
-            focusedTextColor = PageInk, unfocusedTextColor = PageInk, focusedBorderColor = InkGreen,
-            unfocusedBorderColor = PageLine, focusedLabelColor = InkGreen, unfocusedLabelColor = PageMuted,
-            cursorColor = InkGreen, focusedContainerColor = PageCard, unfocusedContainerColor = PageCard,
+            focusedTextColor = PageInk, unfocusedTextColor = PageInk, focusedBorderColor = PageAccent,
+            unfocusedBorderColor = PageLine, focusedLabelColor = PageAccent, unfocusedLabelColor = PageMuted,
+            cursorColor = PageAccent, focusedContainerColor = PageCard, unfocusedContainerColor = PageCard,
         ))
 }
 
@@ -95,7 +104,7 @@ fun PageField(value: String, onChange: (String) -> Unit, label: String, modifier
 fun PageStatus(text: String, busy: Boolean = false, actionLabel: String = "重试", action: (() -> Unit)? = null) {
     Column(Modifier.fillMaxWidth().padding(horizontal = 20.dp, vertical = 26.dp),
         horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(8.dp)) {
-        if (busy) CircularProgressIndicator(Modifier.size(25.dp), color = InkGreen, strokeWidth = 2.dp)
+        if (busy) CircularProgressIndicator(Modifier.size(25.dp), color = PageAccent, strokeWidth = 2.dp)
         Text(text, color = PageMuted, textAlign = TextAlign.Center, style = MaterialTheme.typography.bodyMedium)
         if (action != null) PageButton(actionLabel, action, emphasized = true)
     }

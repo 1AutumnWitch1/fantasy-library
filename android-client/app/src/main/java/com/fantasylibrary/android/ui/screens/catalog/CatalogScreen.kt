@@ -224,7 +224,7 @@ private fun CatalogTileText(item: CatalogCard, modifier: Modifier, fixed: Boolea
             overflow = TextOverflow.Ellipsis)
         val labels = (listOf(item.category, item.badge) + item.tags.take(2))
             .filter { it.isNotBlank() }.distinct().joinToString(" · ")
-        if (fixed || labels.isNotEmpty()) Text(labels, color = InkGreen, style = MaterialTheme.typography.bodySmall,
+        if (fixed || labels.isNotEmpty()) Text(labels, color = PageAccent, style = MaterialTheme.typography.bodySmall,
             maxLines = 1, overflow = TextOverflow.Ellipsis)
         if (fixed || item.summary.isNotBlank()) Text(item.summary, color = PageInk, style = MaterialTheme.typography.bodySmall,
             minLines = if (fixed) 2 else 1, maxLines = 2, overflow = TextOverflow.Ellipsis)

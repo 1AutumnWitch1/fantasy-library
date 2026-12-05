@@ -21,15 +21,17 @@ class VideoDiscussionViewModel(private val container: AppContainer) : ViewModel(
         val targeted: ScreeningCommentDto? = null, val targetMissing: Boolean = false,
         val sending: Boolean = false, val writeError: Failure? = null, val likesPending: Set<Long> = emptySet())
 
-    private data class Watch(val base: String, val work: Long, val member: Boolean, val type: String?, val target: Long?)
+    private data class Watch(val base: String, val work: Long, val member: Boolean, val type: String?, val target: Long?,
+        val identity: Pair<String, String?>?)
     private val _state = MutableStateFlow(State())
     val state = _state.asStateFlow()
     private var watch: Watch? = null
     private var reads: Job? = null
     internal val repository get() = container.readerRepository
 
-    fun load(base: String, work: Long, member: Boolean, type: String? = null, target: Long? = null) {
-        val next = Watch(base, work, member, type, target)
+    fun load(base: String, work: Long, member: Boolean, type: String? = null, target: Long? = null,
+             identity: Pair<String, String?>? = null) {
+        val next = Watch(base, work, member, type, target, identity)
         if (base.isBlank() || work <= 0 || next == watch) return
         reads?.cancel()
         watch = next

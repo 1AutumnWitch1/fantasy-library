@@ -8,11 +8,11 @@ import org.junit.Test
 class ServerAddressTest {
 
     @Test
-    fun `默认端口为 8080`() {
+    fun `HTTP 默认端口为 80`() {
         val result = ServerAddress.parse("", "192.168.1.20", "", allowCleartext = true)
         assertTrue(result is ServerAddress.ParseResult.Ok)
         val address = (result as ServerAddress.ParseResult.Ok).address
-        assertEquals("http://192.168.1.20:8080", address.baseUrl)
+        assertEquals("http://192.168.1.20:80", address.baseUrl)
     }
 
     @Test
@@ -67,7 +67,7 @@ class ServerAddressTest {
     fun `路径会被剥离`() {
         val result = ServerAddress.parse("", "192.168.1.20/api/anime", "", true)
         val address = (result as ServerAddress.ParseResult.Ok).address
-        assertEquals("http://192.168.1.20:8080", address.baseUrl)
+        assertEquals("http://192.168.1.20:80", address.baseUrl)
     }
 
     @Test

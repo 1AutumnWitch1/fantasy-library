@@ -98,7 +98,7 @@ fun PostScreen(id: Long, container: AppContainer, onBack: () -> Unit, onLogin: (
                     ScrollHeading(post.post.title)
                     Row(Modifier.padding(top = 10.dp), horizontalArrangement = Arrangement.spacedBy(8.dp),
                         verticalAlignment = Alignment.CenterVertically) {
-                        CommentAuthor(post.post.authorName, post.post.avatarKey, base, cleartext)
+                        CommentAuthor(post.post.authorName, post.post.avatarKey, base, cleartext, authorId = post.post.authorId)
                         Text(post.post.createdAt.take(16).replace('T', ' '), color = PageMuted,
                             style = MaterialTheme.typography.labelSmall)
                     }
@@ -135,7 +135,7 @@ fun PostScreen(id: Long, container: AppContainer, onBack: () -> Unit, onLogin: (
                     PaperTile(Modifier.fillMaxWidth()) {
                         Column(Modifier.fillMaxWidth().highlightComment(highlighted == comment.id)
                             .padding(10.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                            CommentAuthor(comment.authorName, comment.avatarKey, base, cleartext)
+                            CommentAuthor(comment.authorName, comment.avatarKey, base, cleartext, authorId = comment.authorId)
                             comment.replyTo?.let { Text("回复 $it", color = PageMuted, style = MaterialTheme.typography.labelSmall) }
                             MentionText(comment.body, comment.mentions)
                             Text(comment.createdAt.take(16).replace('T', ' '), color = PageMuted,

@@ -1,43 +1,27 @@
 package com.fantasylibrary.android.ui.screens.config
 
-import android.os.SystemClock
 import androidx.lifecycle.ViewModel
-import androidx.lifecycle.ViewModelProvider
 import androidx.lifecycle.viewModelScope
 import androidx.lifecycle.viewmodel.initializer
 import androidx.lifecycle.viewmodel.viewModelFactory
-import com.fantasylibrary.android.data.network.FailureKind
 import com.fantasylibrary.android.data.network.HealthReport
 import com.fantasylibrary.android.data.network.MediaUrls
 import com.fantasylibrary.android.data.network.ServerAddress
-import com.fantasylibrary.android.data.repository.DiagnosticsRepository
-import com.fantasylibrary.android.data.settings.SettingsRepository
+import com.fantasylibrary.android.data.settings.DEFAULT_LIBRARY_ADDRESS
 import com.fantasylibrary.android.di.AppContainer
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.flow.MutableStateFlow
-import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
+import okhttp3.HttpUrl.Companion.toHttpUrlOrNull
 
-/**
- * 服务器连接配置页的状态与动作。
- *
- * 设计要点：
- *  - 输入即时组合成完整地址并显示，避免“保存的地址和我以为的不一样”；
- *  - 「测试连接」会把地址一并保存，保证后续页面用的就是刚测通的地址；
- *  - 结果里保留真实 HTTP 状态码、耗时、后端 application/database 字段。
- */
-class ServerConfigViewModel(
-    private val settingsRepository: SettingsRepository,
-    private val diagnosticsRepository: DiagnosticsRepository,
-    private val allowCleartext: Boolean,
-) : ViewModel() {
-
+class ServerConfigViewModel(private val container: AppContainer) : ViewModel() {
     data class UiState(
-        val scheme: String = "http",
+        val scheme: String = "https",
         val host: String = "",
-        val port: String = "8080",
+        val port: String = "",
         val loaded: Boolean = false,
         val savedBaseUrl: String = "",
         val normalizedBaseUrl: String = "",
@@ -47,156 +31,93 @@ class ServerConfigViewModel(
         val probing: Boolean = false,
         val report: HealthReport? = null,
         val statusMessage: String? = null,
-        val lastSavedAt: Long = 0L,
     ) {
-        val canSubmit: Boolean get() = host.isNotBlank() && inputError == null && !saving && !probing
+        val pending: Boolean get() = !loaded || saving || probing
+        val canSubmit: Boolean get() = normalizedBaseUrl.isNotBlank() && !pending
+        val defaultPort: Int get() = if (scheme == "https") ServerAddress.DEFAULT_HTTPS_PORT else ServerAddress.DEFAULT_HTTP_PORT
     }
 
-    private val _state = MutableStateFlow(
-        UiState(scheme = if (allowCleartext) "http" else "https", port = "8080"),
-    )
-    val state: StateFlow<UiState> = _state.asStateFlow()
+    private val settings = container.settingsRepository
+    private val allowCleartext = container.apiClient.allowCleartext
+    private val _state = MutableStateFlow(UiState(scheme = if (allowCleartext) "http" else "https"))
+    val state = _state.asStateFlow()
 
     init {
         viewModelScope.launch {
-            val stored = settingsRepository.settings.first()
-            val saved = stored.baseUrl.trim()
-            if (saved.isEmpty()) {
-                _state.update { it.copy(loaded = true) }
-            } else {
-                _state.update {
-                    it.copy(
-                        scheme = MediaUrls.schemeOf(saved) ?: "http",
-                        host = MediaUrls.hostOf(saved).orEmpty(),
-                        port = MediaUrls.portOf(saved).toString(),
-                        savedBaseUrl = saved,
-                        normalizedBaseUrl = saved,
-                        loaded = true,
-                        inputError = null,
-                        warnings = emptyList(),
-                    )
-                }
-            }
+            try {
+                val saved = settings.settings.first().baseUrl
+                _state.update { readAddress(it.copy(loaded = true, savedBaseUrl = saved), saved) }
+            } catch (error: CancellationException) { throw error }
+            catch (_: Exception) { _state.update { it.copy(loaded = true, statusMessage = "无法读取已保存地址。") } }
         }
     }
 
-    fun onSchemeChange(scheme: String) = edit { it.copy(scheme = scheme) }
-
-    fun onHostChange(host: String) = edit { it.copy(host = host.trim()) }
-
-    fun onPortChange(port: String) = edit { it.copy(port = port.filter { ch -> ch.isDigit() }.take(5)) }
-
-    fun applyPreset(host: String, port: String, scheme: String = "http") = edit {
-        it.copy(host = host, port = port, scheme = scheme)
+    fun onSchemeChange(value: String) = edit { it.copy(scheme = value) }
+    fun onPortChange(value: String) = edit { it.copy(port = value.filter(Char::isDigit).take(5)) }
+    fun onHostChange(value: String) = edit {
+        if (value.contains("://") && parse(it.scheme, value, "") is ServerAddress.ParseResult.Ok) readAddress(it, value)
+        else it.copy(host = value.trim())
     }
 
-    private fun edit(transform: (UiState) -> UiState) {
-        _state.update { current -> recompute(transform(current).copy(statusMessage = null)) }
+    fun restoreDefault() = edit {
+        readAddress(it, DEFAULT_LIBRARY_ADDRESS).copy(statusMessage = "已填入默认地址，保存后生效。")
     }
 
-    private fun recompute(state: UiState): UiState {
-        if (state.host.isBlank()) {
-            return state.copy(normalizedBaseUrl = "", warnings = emptyList(), inputError = null)
-        }
-        return when (val parsed = ServerAddress.parse(state.scheme, state.host, state.port, allowCleartext)) {
-            is ServerAddress.ParseResult.Ok -> state.copy(
-                normalizedBaseUrl = parsed.address.baseUrl,
-                warnings = parsed.warnings,
-                inputError = null,
-            )
-            is ServerAddress.ParseResult.Invalid -> state.copy(
-                normalizedBaseUrl = "",
-                warnings = emptyList(),
-                inputError = parsed.message,
-            )
-        }
+    private fun readAddress(state: UiState, address: String): UiState {
+        if (address.isBlank()) return state
+        val scheme = MediaUrls.schemeOf(address) ?: state.scheme
+        val default = if (scheme == "https") ServerAddress.DEFAULT_HTTPS_PORT else ServerAddress.DEFAULT_HTTP_PORT
+        val port = MediaUrls.portOf(address, default)
+        return compute(state.copy(scheme = scheme, host = MediaUrls.hostOf(address) ?: address,
+            port = if (port == default) "" else port.toString()))
+    }
+
+    private fun parse(scheme: String, host: String, port: String) = ServerAddress.parse(scheme, host, port, allowCleartext)
+
+    private fun edit(update: (UiState) -> UiState) {
+        _state.update { if (it.pending) it else compute(update(it.copy(report = null, statusMessage = null))) }
+    }
+
+    private fun compute(state: UiState): UiState = when (val result = parse(state.scheme, state.host, state.port)) {
+        is ServerAddress.ParseResult.Ok -> state.copy(normalizedBaseUrl = result.address.baseUrl, warnings = result.warnings, inputError = null)
+        is ServerAddress.ParseResult.Invalid -> state.copy(normalizedBaseUrl = "", warnings = emptyList(),
+            inputError = result.message.takeIf { state.host.isNotBlank() })
     }
 
     fun save() {
-        val parsed = parseOrReport() ?: return
+        val draft = state.value
+        if (!draft.canSubmit) return
+        _state.update { it.copy(saving = true, statusMessage = null) }
         viewModelScope.launch {
-            _state.update { it.copy(saving = true, statusMessage = null) }
-            settingsRepository.saveBaseUrl(parsed.baseUrl)
-            _state.update {
-                it.copy(
-                    saving = false,
-                    savedBaseUrl = parsed.baseUrl,
-                    normalizedBaseUrl = parsed.baseUrl,
-                    statusMessage = "地址已保存，下次启动会自动读取",
-                    lastSavedAt = System.currentTimeMillis(),
-                )
-            }
+            try {
+                val changed = draft.savedBaseUrl.toHttpUrlOrNull() != draft.normalizedBaseUrl.toHttpUrlOrNull()
+                val signedIn = container.authRepository.session.value.signedIn
+                if (changed) container.authRepository.resetForServerChange()
+                settings.saveBaseUrl(draft.normalizedBaseUrl)
+                _state.update { it.copy(savedBaseUrl = draft.normalizedBaseUrl, statusMessage =
+                    if (changed && signedIn) "已切换服务器，请重新登录。" else "服务器地址已保存并生效。") }
+            } catch (error: CancellationException) { throw error }
+            catch (_: Exception) { _state.update { it.copy(statusMessage = "地址保存失败，请重试。") } }
+            finally { _state.update { it.copy(saving = false) } }
         }
     }
 
     fun testConnection() {
-        val parsed = parseOrReport() ?: return
+        val draft = state.value
+        if (!draft.canSubmit) return
+        _state.update { it.copy(probing = true, report = null, statusMessage = null) }
         viewModelScope.launch {
-            _state.update { it.copy(probing = true, report = null, statusMessage = null) }
-            // 测试即保存：避免测的是 A 地址、后续页面用的是 B 地址
-            settingsRepository.saveBaseUrl(parsed.baseUrl)
-            val started = SystemClock.elapsedRealtime()
-            val report = diagnosticsRepository.checkHealth(parsed.baseUrl)
-            val elapsedTotal = SystemClock.elapsedRealtime() - started
-            _state.update {
-                it.copy(
-                    probing = false,
-                    report = report,
-                    savedBaseUrl = parsed.baseUrl,
-                    normalizedBaseUrl = parsed.baseUrl,
-                    lastSavedAt = System.currentTimeMillis(),
-                    statusMessage = if (report.ok) "连接成功（总耗时 ${elapsedTotal}ms）" else null,
-                )
-            }
-            settingsRepository.recordProbe(report.ok, summarize(report))
+            try {
+                val report = container.diagnosticsRepository.checkHealth(draft.normalizedBaseUrl)
+                _state.update { it.copy(report = report) }
+                if (draft.savedBaseUrl.toHttpUrlOrNull() == draft.normalizedBaseUrl.toHttpUrlOrNull()) {
+                    runCatching { settings.recordProbe(report.ok, report.failure?.message ?: "HTTP ${report.httpStatus} · ${report.elapsedMs} ms") }
+                }
+            } finally { _state.update { it.copy(probing = false) } }
         }
-    }
-
-    fun clearAddress() {
-        viewModelScope.launch {
-            settingsRepository.clearBaseUrl()
-            _state.update {
-                it.copy(
-                    host = "",
-                    port = "8080",
-                    savedBaseUrl = "",
-                    normalizedBaseUrl = "",
-                    report = null,
-                    warnings = emptyList(),
-                    inputError = null,
-                    statusMessage = "已清除保存的服务器地址",
-                )
-            }
-        }
-    }
-
-    private fun parseOrReport(): ServerAddress? {
-        val current = _state.value
-        return when (val parsed = ServerAddress.parse(current.scheme, current.host, current.port, allowCleartext)) {
-            is ServerAddress.ParseResult.Ok -> parsed.address
-            is ServerAddress.ParseResult.Invalid -> {
-                _state.update { it.copy(inputError = parsed.message, normalizedBaseUrl = "") }
-                null
-            }
-        }
-    }
-
-    private fun summarize(report: HealthReport): String = if (report.ok) {
-        "HTTP ${report.httpStatus} · ${report.elapsedMs}ms · 数据库 ${report.database ?: "?"}"
-    } else {
-        report.failure?.let { "${it.kind.label}：${it.message}" }
-            ?: "HTTP ${report.httpStatus ?: FailureKind.NETWORK.label}"
     }
 
     companion object {
-        fun factory(container: AppContainer): ViewModelProvider.Factory = viewModelFactory {
-            initializer {
-                ServerConfigViewModel(
-                    settingsRepository = container.settingsRepository,
-                    diagnosticsRepository = container.diagnosticsRepository,
-                    allowCleartext = container.apiClient.allowCleartext,
-                )
-            }
-        }
+        fun factory(container: AppContainer) = viewModelFactory { initializer { ServerConfigViewModel(container) } }
     }
 }

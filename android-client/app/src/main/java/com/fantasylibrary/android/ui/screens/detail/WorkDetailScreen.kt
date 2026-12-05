@@ -34,7 +34,6 @@ import java.time.format.DateTimeFormatter
 import com.fantasylibrary.android.di.AppContainer
 import com.fantasylibrary.android.ui.components.*
 import com.fantasylibrary.android.ui.screens.catalog.CatalogMapper
-import com.fantasylibrary.android.ui.theme.InkGreen
 
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
@@ -88,7 +87,7 @@ fun WorkDetailScreen(viewModel: WorkDetailViewModel, container: AppContainer, on
                                         contentScale = ContentScale.Fit)
                                     Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(5.dp)) {
                                         work.category?.name?.takeIf { it.isNotBlank() }?.let {
-                                            Text(it, color = InkGreen, style = MaterialTheme.typography.labelMedium)
+                                            Text(it, color = PageAccent, style = MaterialTheme.typography.labelMedium)
                                         }
                                         val titleStyle = if (state.isAnime) MaterialTheme.typography.headlineSmall
                                             else MaterialTheme.typography.titleLarge.copy(fontSize = 18.sp, lineHeight = 24.sp)

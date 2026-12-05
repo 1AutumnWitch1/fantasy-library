@@ -26,7 +26,6 @@ import com.fantasylibrary.android.data.network.*
 import com.fantasylibrary.android.di.AppContainer
 import com.fantasylibrary.android.ui.components.*
 import com.fantasylibrary.android.ui.theme.BrassBright
-import com.fantasylibrary.android.ui.theme.InkGreen
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 
@@ -216,7 +215,7 @@ private fun PersonalEntry(
             Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(4.dp)) {
                 Text(title, color = PageInk, style = MaterialTheme.typography.titleMedium,
                     fontWeight = FontWeight.SemiBold, maxLines = 2, overflow = TextOverflow.Ellipsis)
-                Text(meta, color = InkGreen, style = MaterialTheme.typography.bodySmall)
+                Text(meta, color = PageAccent, style = MaterialTheme.typography.bodySmall)
                 if (!date.isNullOrBlank()) Text(date, color = PageMuted,
                     style = MaterialTheme.typography.labelSmall.copy(letterSpacing = 0.sp))
             }

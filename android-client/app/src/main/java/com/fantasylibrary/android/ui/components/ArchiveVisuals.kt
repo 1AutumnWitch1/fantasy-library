@@ -20,6 +20,7 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import com.fantasylibrary.android.ui.theme.InkGreen
+import com.fantasylibrary.android.ui.theme.LocalLibraryDark
 import com.fantasylibrary.android.ui.theme.Parchment
 
 private val Cream = Color(0xFFFFF2D6)
@@ -36,17 +37,19 @@ fun ArchiveCard(
     val shape = RoundedCornerShape(if (prominent) 15.dp else 11.dp)
     val border = BorderStroke(1.dp, PageLine.copy(alpha = if (prominent) .58f else .34f))
     val elevation = if (prominent) 3.dp else 1.dp
+    val start = if (LocalLibraryDark.current) PageCard else Cream
+    val end = if (LocalLibraryDark.current) PagePaper else CreamShade
     val body: @Composable () -> Unit = {
         Column(
-            Modifier.background(Brush.verticalGradient(listOf(Cream, CreamShade))),
+            Modifier.background(Brush.verticalGradient(listOf(start, end))),
             content = content,
         )
     }
     if (onClick == null) {
-        Surface(modifier, shape = shape, color = Cream, contentColor = PageInk, border = border,
+        Surface(modifier, shape = shape, color = start, contentColor = PageInk, border = border,
             shadowElevation = elevation, content = body)
     } else {
-        Surface(onClick, modifier, shape = shape, color = Cream, contentColor = PageInk, border = border,
+        Surface(onClick, modifier, shape = shape, color = start, contentColor = PageInk, border = border,
             shadowElevation = elevation, content = body)
     }
 }
@@ -95,7 +98,7 @@ fun ArchiveAction(
         interactionSource = interaction, shape = RoundedCornerShape(9.dp),
         contentPadding = PaddingValues(horizontal = 8.dp, vertical = 6.dp),
         colors = ButtonDefaults.buttonColors(
-            containerColor = if (primary) InkGreen else SoftBrass,
+            containerColor = if (primary) InkGreen else if (LocalLibraryDark.current) PageCard else SoftBrass,
             contentColor = if (primary) Parchment else PageInk,
             disabledContainerColor = PageLine.copy(alpha = .19f),
             disabledContentColor = PageMuted,

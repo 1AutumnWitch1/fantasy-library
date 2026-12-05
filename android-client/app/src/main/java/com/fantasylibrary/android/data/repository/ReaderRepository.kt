@@ -55,6 +55,15 @@ class ReaderRepository(private val client: ApiClient, private val auth: AuthRepo
         callApi("保存个人资料") { api.updateProfile(form) }
     }
 
+    suspend fun changeAvatar(base: String, bytes: ByteArray?, png: Boolean) = write(base) { api ->
+        if (bytes == null) callApi("移除头像") { api.removeAvatar() }
+        else {
+            val body = bytes.toRequestBody((if (png) "image/png" else "image/jpeg").toMediaType())
+            val part = MultipartBody.Part.createFormData("avatar", if (png) "avatar.png" else "avatar.jpg", body)
+            callApi("上传头像") { api.uploadAvatar(part) }
+        }
+    }
+
     suspend fun collection(base: String) = callApi("读取私人藏书") { client.api(base).collection() }
     suspend fun saved(base: String, id: Long) = callApi("读取收藏状态") { client.api(base).saved(id) }
     suspend fun save(base: String, id: Long, draft: SaveWorkDto) = write(base) { api ->

@@ -15,7 +15,6 @@ import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.fantasylibrary.android.ui.components.*
-import com.fantasylibrary.android.ui.theme.InkGreen
 
 @Composable
 fun LoginScreen(viewModel: LoginViewModel, onBack: () -> Unit, onSettings: () -> Unit, onSignedIn: () -> Unit = onBack) {
@@ -34,8 +33,8 @@ fun LoginScreen(viewModel: LoginViewModel, onBack: () -> Unit, onSettings: () ->
                         label = { Text("密码") }, singleLine = true, visualTransformation = PasswordVisualTransformation(),
                         keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Password),
                         colors = OutlinedTextFieldDefaults.colors(focusedTextColor = PageInk, unfocusedTextColor = PageInk,
-                            focusedBorderColor = InkGreen, unfocusedBorderColor = PageLine,
-                            focusedLabelColor = InkGreen, unfocusedLabelColor = PageMuted, cursorColor = InkGreen))
+                            focusedBorderColor = PageAccent, unfocusedBorderColor = PageLine,
+                            focusedLabelColor = PageAccent, unfocusedLabelColor = PageMuted, cursorColor = PageAccent))
                     state.error?.let { Text(it.readerMessage(), color = PageMuted, style = MaterialTheme.typography.bodyMedium) }
                     PageButton(if (state.busy) "登录中…" else "登录", viewModel::login, state.canSubmit, emphasized = true)
                 }

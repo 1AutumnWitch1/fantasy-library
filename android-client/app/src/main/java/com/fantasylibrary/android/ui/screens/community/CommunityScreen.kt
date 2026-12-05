@@ -29,7 +29,6 @@ import com.fantasylibrary.android.data.network.PostDto
 import com.fantasylibrary.android.data.network.Topic
 import com.fantasylibrary.android.ui.components.*
 import com.fantasylibrary.android.ui.theme.BrassBright
-import com.fantasylibrary.android.ui.theme.InkGreen
 
 @Composable
 fun CommunityScreen(viewModel: CommunityViewModel, cleartext: Boolean, onBack: () -> Unit, onPost: (Long) -> Unit,
@@ -85,6 +84,9 @@ fun CommunityScreen(viewModel: CommunityViewModel, cleartext: Boolean, onBack: (
 
 @Composable
 fun PostPreview(post: PostDto, base: String, cleartext: Boolean, onClick: () -> Unit) {
+    val own = currentReader(base, post.authorId)
+    val name = own?.displayName ?: post.authorName
+    val avatar = if (own != null) own.avatarKey else post.avatarKey
     PaperTile(Modifier.fillMaxWidth(), onClick) {
         if (!post.previewImage.isNullOrBlank()) {
             CoverArt(communityImage(post.previewImage, base, cleartext), null,
@@ -96,8 +98,8 @@ fun PostPreview(post: PostDto, base: String, cleartext: Boolean, onClick: () -> 
             if (post.previewImage.isNullOrBlank()) Text(post.body, color = PageMuted, maxLines = 3, overflow = TextOverflow.Ellipsis,
                 style = MaterialTheme.typography.bodySmall)
             Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(5.dp)) {
-                ReaderAvatar(post.avatarKey, base, cleartext, post.authorName, Modifier.size(23.dp))
-                Text(post.authorName, Modifier.weight(1f), color = PageInk, maxLines = 1, overflow = TextOverflow.Ellipsis,
+                ReaderAvatar(avatar, base, cleartext, name, Modifier.size(23.dp))
+                Text(name, Modifier.weight(1f), color = PageInk, maxLines = 1, overflow = TextOverflow.Ellipsis,
                     style = MaterialTheme.typography.labelSmall)
                 Text("♡ ${post.likeCount}", color = PageMuted, style = MaterialTheme.typography.labelSmall)
             }
@@ -110,11 +112,14 @@ fun PostPreview(post: PostDto, base: String, cleartext: Boolean, onClick: () -> 
 internal fun ArchivePostPreview(
     post: PostDto, base: String, cleartext: Boolean, horizontal: Boolean = false, onClick: () -> Unit,
 ) {
+    val own = currentReader(base, post.authorId)
+    val name = own?.displayName ?: post.authorName
+    val avatar = if (own != null) own.avatarKey else post.avatarKey
     ArchiveCard(Modifier.fillMaxWidth(), onClick) {
         val content: @Composable (Modifier) -> Unit = { modifier ->
             Column(modifier, verticalArrangement = Arrangement.spacedBy(4.dp)) {
                 Topic.entries.find { it.name == post.topic }?.label?.let {
-                    Text(it, color = InkGreen, style = MaterialTheme.typography.bodySmall)
+                    Text(it, color = PageAccent, style = MaterialTheme.typography.bodySmall)
                 }
                 Text(post.title, color = PageInk, style = MaterialTheme.typography.titleSmall,
                     fontWeight = FontWeight.SemiBold, maxLines = 3, overflow = TextOverflow.Ellipsis)
@@ -123,8 +128,8 @@ internal fun ArchivePostPreview(
                         maxLines = 3, overflow = TextOverflow.Ellipsis)
                 }
                 Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(5.dp)) {
-                    ReaderAvatar(post.avatarKey, base, cleartext, post.authorName, Modifier.size(22.dp))
-                    Text(post.authorName, Modifier.weight(1f), color = PageMuted, maxLines = 1,
+                    ReaderAvatar(avatar, base, cleartext, name, Modifier.size(22.dp))
+                    Text(name, Modifier.weight(1f), color = PageMuted, maxLines = 1,
                         overflow = TextOverflow.Ellipsis, style = MaterialTheme.typography.bodySmall)
                     Text("♡ ${post.likeCount}", color = PageMuted, style = MaterialTheme.typography.bodySmall)
                 }

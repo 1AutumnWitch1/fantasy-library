@@ -28,7 +28,6 @@ import com.fantasylibrary.android.data.network.*
 import com.fantasylibrary.android.di.AppContainer
 import com.fantasylibrary.android.ui.components.*
 import com.fantasylibrary.android.ui.screens.community.ArchivePostPreview
-import com.fantasylibrary.android.ui.theme.InkGreen
 import kotlinx.coroutines.flow.*
 import kotlinx.coroutines.launch
 
@@ -160,7 +159,7 @@ private fun RecommendationTile(
             CoverArt(MediaUrls.resolve(work.cover?.url, base, cleartext), null, Modifier.width(width).aspectRatio(.76f)
                 .clip(RoundedCornerShape(7.dp)), contentScale = ContentScale.Fit)
             Column(Modifier.weight(1f).padding(end = 3.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                Text(if (rank == null) labels else "$rank  ·  $labels", color = InkGreen, style = MaterialTheme.typography.bodySmall, maxLines = 1,
+                Text(if (rank == null) labels else "$rank  ·  $labels", color = PageAccent, style = MaterialTheme.typography.bodySmall, maxLines = 1,
                     overflow = TextOverflow.Ellipsis)
                 Text(work.title, color = PageInk, style = MaterialTheme.typography.titleMedium,
                     fontWeight = FontWeight.SemiBold, maxLines = 2, overflow = TextOverflow.Ellipsis)

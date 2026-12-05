@@ -51,7 +51,11 @@ fun WorkDiscussion(
     var draft by rememberSaveable(work) { mutableStateOf("") }
     var mentions by remember(work) { mutableStateOf<List<MentionUserDto>>(emptyList()) }
     var opened by rememberSaveable(work, target) { mutableStateOf(false) }
-    LaunchedEffect(base, work, signedIn, game, target) { viewModel.load(base, work, signedIn, if (game) "GAME" else "ANIME", target) }
+    val reader = currentReader(base)
+    val identity = reader?.let { it.displayName to it.avatarKey }
+    LaunchedEffect(base, work, signedIn, game, target, identity) {
+        viewModel.load(base, work, signedIn, if (game) "GAME" else "ANIME", target, identity)
+    }
 
     val reply: (ScreeningCommentDto?) -> Unit = { target ->
         if (!signedIn) onLogin()
@@ -111,8 +115,9 @@ fun WorkDiscussion(
         if (game) HorizontalDivider(color = PageLine.copy(alpha = .38f))
         Row(Modifier.fillMaxWidth().background(PageCard).padding(horizontal = 12.dp, vertical = 2.dp),
             verticalAlignment = Alignment.CenterVertically) {
-            if (avatarKey != null && signedIn) {
-                ReaderAvatar(avatarKey, base, cleartext, displayName, Modifier.size(34.dp))
+            if (signedIn && (reader != null || avatarKey != null)) {
+                ReaderAvatar(if (reader != null) reader.avatarKey else avatarKey, base, cleartext,
+                    reader?.displayName ?: displayName, Modifier.size(34.dp))
                 Spacer(Modifier.width(8.dp))
             }
             Surface(onClick = { reply(null) }, modifier = Modifier.weight(1f).padding(vertical = 5.dp),

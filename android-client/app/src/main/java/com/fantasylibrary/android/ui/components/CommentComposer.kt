@@ -26,7 +26,6 @@ import androidx.compose.ui.unit.dp
 import com.fantasylibrary.android.data.network.MentionUserDto
 import com.fantasylibrary.android.data.network.Outcome
 import com.fantasylibrary.android.data.repository.ReaderRepository
-import com.fantasylibrary.android.ui.theme.InkGreen
 import kotlinx.coroutines.delay
 
 private data class MentionQuery(val start: Int, val query: String)
@@ -66,8 +65,8 @@ fun MentionField(body: String, change: (String) -> Unit, mentions: List<MentionU
             }
         }, modifier = modifier.fillMaxWidth(), label = { Text(label) }, enabled = enabled, maxLines = 7,
             shape = RoundedCornerShape(12.dp), colors = OutlinedTextFieldDefaults.colors(
-                focusedTextColor = PageInk, unfocusedTextColor = PageInk, focusedBorderColor = InkGreen,
-                unfocusedBorderColor = PageLine, focusedLabelColor = InkGreen, unfocusedLabelColor = PageMuted,
+                focusedTextColor = PageInk, unfocusedTextColor = PageInk, focusedBorderColor = PageAccent,
+                unfocusedBorderColor = PageLine, focusedLabelColor = PageAccent, unfocusedLabelColor = PageMuted,
             ))
         if (query != null) found.take(4).forEach { user ->
             Row(Modifier.fillMaxWidth().clip(RoundedCornerShape(8.dp)).background(PageCard).clickable {
@@ -82,7 +81,7 @@ fun MentionField(body: String, change: (String) -> Unit, mentions: List<MentionU
             }.padding(horizontal = 8.dp, vertical = 5.dp),
                 horizontalArrangement = Arrangement.spacedBy(7.dp), verticalAlignment = Alignment.CenterVertically) {
                 ReaderAvatar(user.avatarKey, base, cleartext = true, user.displayName, Modifier.size(26.dp))
-                Text(user.displayName, color = InkGreen, style = MaterialTheme.typography.bodySmall)
+                Text(user.displayName, color = PageAccent, style = MaterialTheme.typography.bodySmall)
             }
         }
     }
@@ -94,8 +93,8 @@ private fun marker(name: String) = Regex("@${Regex.escape(name)}(?![\\p{L}\\p{N}
 
 @Composable
 fun MentionText(body: String, mentions: List<MentionUserDto>, style: TextStyle = MaterialTheme.typography.bodyMedium) {
-    val colors = SpanStyle(color = InkGreen, fontWeight = FontWeight.SemiBold)
-    val text = remember(body, mentions) {
+    val colors = SpanStyle(color = PageAccent, fontWeight = FontWeight.SemiBold)
+    val text = remember(body, mentions, colors) {
         val ranges = mentions.flatMap { marker(it.displayName).findAll(body).map { match -> match.range }.toList() }
             .sortedWith(compareBy<IntRange> { it.first }.thenByDescending { it.last })
         buildAnnotatedString {
@@ -133,16 +132,19 @@ fun CommentDraftDialog(title: String, body: String, change: (String) -> Unit, me
 }
 
 @Composable
-fun CommentAuthor(name: String, avatar: String?, base: String, cleartext: Boolean, enabled: Boolean = true) {
-    var open by remember(name, avatar) { mutableStateOf(false) }
+fun CommentAuthor(name: String, avatar: String?, base: String, cleartext: Boolean, enabled: Boolean = true, authorId: Long? = null) {
+    val reader = if (authorId != null) currentReader(base, authorId) else null
+    val displayName = reader?.displayName ?: name
+    val avatarKey = if (reader != null) reader.avatarKey else avatar
+    var open by remember(displayName, avatarKey) { mutableStateOf(false) }
     Row(Modifier.clip(RoundedCornerShape(8.dp)).clickable(enabled) { open = true }.padding(end = 6.dp, bottom = 2.dp),
         horizontalArrangement = Arrangement.spacedBy(7.dp), verticalAlignment = Alignment.CenterVertically) {
-        ReaderAvatar(avatar, base, cleartext, name, Modifier.size(30.dp))
-        Text(name, color = InkGreen, style = MaterialTheme.typography.titleSmall)
+        ReaderAvatar(avatarKey, base, cleartext, displayName, Modifier.size(30.dp))
+        Text(displayName, color = PageAccent, style = MaterialTheme.typography.titleSmall)
     }
     if (open) AlertDialog(onDismissRequest = { open = false }, containerColor = PagePaper,
-        title = { Text(name, color = PageInk) },
-        text = { ReaderAvatar(avatar, base, cleartext, name, Modifier.size(54.dp)) },
+        title = { Text(displayName, color = PageInk) },
+        text = { ReaderAvatar(avatarKey, base, cleartext, displayName, Modifier.size(54.dp)) },
         confirmButton = { PageButton("关闭", { open = false }) })
 }
 

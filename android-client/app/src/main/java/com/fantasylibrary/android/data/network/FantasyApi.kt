@@ -75,6 +75,13 @@ interface FantasyApi {
     @PUT("api/me/profile")
     suspend fun updateProfile(@Body form: ProfileEditDto): ApiEnvelope<ProfileDto>
 
+    @Multipart
+    @PUT("api/me/avatar")
+    suspend fun uploadAvatar(@Part avatar: okhttp3.MultipartBody.Part): ApiEnvelope<ProfileDto>
+
+    @DELETE("api/me/avatar")
+    suspend fun removeAvatar(): ApiEnvelope<ProfileDto>
+
     @GET("api/tags")
     suspend fun tags(@Query("type") type: String): ApiEnvelope<List<TagDto>>
 

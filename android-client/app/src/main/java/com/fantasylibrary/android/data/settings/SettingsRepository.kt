@@ -12,13 +12,18 @@ import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.map
 
 private val Context.libraryDataStore: DataStore<Preferences> by preferencesDataStore(name = "library_settings")
+const val DEFAULT_LIBRARY_ADDRESS = "https://library.fantasyshelf.com.de"
 
-/** 客户端设置：目前只有服务器地址与上一次连接检测的摘要（不含任何凭据）。 */
+enum class ThemePreference(val label: String) {
+    SYSTEM("跟随系统"), LIGHT("浅色模式"), DARK("深色模式")
+}
+
 data class AppSettings(
     val baseUrl: String = "",
     val lastProbeOk: Boolean = false,
     val lastProbeSummary: String = "",
     val lastProbeAt: Long = 0L,
+    val theme: ThemePreference = ThemePreference.SYSTEM,
 ) {
     val configured: Boolean get() = baseUrl.isNotBlank()
 }
@@ -30,6 +35,7 @@ class SettingsRepository(private val context: Context) {
         val probeOk = booleanPreferencesKey("server.last_probe_ok")
         val probeSummary = stringPreferencesKey("server.last_probe_summary")
         val probeAt = longPreferencesKey("server.last_probe_at")
+        val theme = stringPreferencesKey("appearance.theme")
     }
 
     val settings: Flow<AppSettings> = context.libraryDataStore.data.map { prefs ->
@@ -38,13 +44,24 @@ class SettingsRepository(private val context: Context) {
             lastProbeOk = prefs[Keys.probeOk] ?: false,
             lastProbeSummary = prefs[Keys.probeSummary].orEmpty(),
             lastProbeAt = prefs[Keys.probeAt] ?: 0L,
+            theme = ThemePreference.entries.firstOrNull { it.name == prefs[Keys.theme] } ?: ThemePreference.SYSTEM,
         )
     }
 
     suspend fun saveBaseUrl(baseUrl: String) {
         context.libraryDataStore.edit { prefs ->
-            prefs[Keys.baseUrl] = baseUrl.trim().trimEnd('/')
+            val normalized = baseUrl.trim().trimEnd('/')
+            if (prefs[Keys.baseUrl] != normalized) {
+                prefs[Keys.baseUrl] = normalized
+                prefs.remove(Keys.probeOk)
+                prefs.remove(Keys.probeSummary)
+                prefs.remove(Keys.probeAt)
+            }
         }
+    }
+
+    suspend fun saveTheme(theme: ThemePreference) {
+        context.libraryDataStore.edit { it[Keys.theme] = theme.name }
     }
 
     suspend fun recordProbe(ok: Boolean, summary: String) {

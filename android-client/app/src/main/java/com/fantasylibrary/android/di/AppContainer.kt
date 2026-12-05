@@ -2,6 +2,7 @@ package com.fantasylibrary.android.di
 
 import android.content.Context
 import coil.ImageLoader
+import okhttp3.CookieJar
 import com.fantasylibrary.android.BuildConfig
 import com.fantasylibrary.android.data.auth.PersistentCookieJar
 import com.fantasylibrary.android.data.auth.SecureStore
@@ -33,7 +34,7 @@ class AppContainer(context: Context) {
         debugLogging = BuildConfig.DEBUG,
     )
 
-    private val diagnostics = Diagnostics(apiClient.http)
+    private val diagnostics = Diagnostics(apiClient.http.newBuilder().cookieJar(CookieJar.NO_COOKIES).build())
 
     val catalogRepository = CatalogRepository(apiClient)
     val diagnosticsRepository = DiagnosticsRepository(diagnostics)
