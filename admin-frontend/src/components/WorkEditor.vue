@@ -227,7 +227,7 @@ async function publish() {
       </fieldset>
     </form>
     <div v-if="id" id="work-resources" ref="resourcePanel" tabindex="-1">
-      <PlaybackEditor v-if="draft.anime" :key="id" :work-id="id" v-model:busy="resourceBusy" />
+      <PlaybackEditor v-if="draft.anime" :key="id" :work-id="id" :work-title="draft.title" v-model:busy="resourceBusy" />
       <GameDownloadEditor v-else-if="draft.game" :key="id + ':' + savedPlatforms" :work-id="id" v-model:busy="resourceBusy" />
     </div>
     <p v-else-if="draft.anime">保存作品后可添加播放视频。</p>

@@ -163,7 +163,7 @@ paths:
     post:
       tags: [Administration]
       operationId: addEditorialEpisode
-      summary: 添加正片分集或预告
+      summary: 添加正片、OVA、特别篇或预告
       security:
         - {AdminSession: [], AdminCsrfHeader: []}
       parameters:
@@ -178,11 +178,15 @@ paths:
             schema: {$ref: '#/components/schemas/EditorialEpisodeInput'}
       responses:
         '201':
-          description: 请求成功
+          description: 创建成功，返回新分集 ID
           content:
             application/json:
               schema:
-                $ref: '#/components/schemas/Success'
+                allOf:
+                  - $ref: '#/components/schemas/Success'
+                  - type: object
+                    properties:
+                      data: {type: integer, format: int64}
         '400': {$ref: '#/components/responses/Invalid'}
         '401': {$ref: '#/components/responses/AuthRequired'}
         '403': {$ref: '#/components/responses/ForumForbidden'}
@@ -2344,10 +2348,11 @@ components:
       type: object
       required: [edition, number, title, durationSeconds]
       properties:
-        edition: {type: string, enum: [EPISODE, PREVIEW]}
+        edition: {type: string, enum: [EPISODE, PREVIEW, OVA, SPECIAL]}
         number: {type: integer, minimum: 1}
         title: {type: string, maxLength: 180}
-        durationSeconds: {type: integer, minimum: 1}
+        durationSeconds: {type: integer, minimum: 0, description: 0 表示时长待确认}
+        nodeId: {type: integer, format: int64, minimum: 1}
     EditorialPlaybackSourceInput:
       type: object
       required: [label, quality, url, format]
@@ -2355,7 +2360,10 @@ components:
         label: {type: string, maxLength: 100}
         quality: {type: string, maxLength: 40}
         url: {type: string, maxLength: 1000}
-        format: {type: string, enum: [MP4, WEBM]}
+        format: {type: string, enum: [MP4, WEBM, HLS]}
+        durationSeconds: {type: integer, minimum: 1, maximum: 9999999, nullable: true}
+        targetEpisodeId: {type: integer, format: int64, minimum: 1, description: 编辑时可移动到同作品的目标分集}
+        listed: {type: boolean, description: 编辑时省略则保留上架状态}
     EditorialEpisode:
       allOf:
         - $ref: '#/components/schemas/EditorialEpisodeInput'
@@ -2560,10 +2568,10 @@ components:
       required: [id, edition, number, title, durationSeconds, sources]
       properties:
         id: {type: integer, format: int64}
-        edition: {type: string, enum: [EPISODE, PREVIEW]}
+        edition: {type: string, enum: [EPISODE, PREVIEW, OVA, SPECIAL]}
         number: {type: integer, minimum: 1}
         title: {type: string}
-        durationSeconds: {type: integer, minimum: 1}
+        durationSeconds: {type: integer, minimum: 0, description: 0 表示时长待确认}
         sources:
           type: array
           items:
@@ -2578,7 +2586,7 @@ components:
         url:
           type: string
           description: 本地播放文件路径或 HTTPS 媒体直链
-        format: {type: string, enum: [MP4, WEBM]}
+        format: {type: string, enum: [MP4, WEBM, HLS]}
     WatchEvent:
       type: object
       required: [id, workId, title, coverUrl, watchStatus, watchedEpisodes, episodeCount, recordedAt]

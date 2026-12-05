@@ -1,13 +1,13 @@
 import { apiClient } from './client'
 
-export type Edition = 'EPISODE' | 'PREVIEW'
+export type Edition = 'EPISODE' | 'PREVIEW' | 'OVA' | 'SPECIAL'
 
 export interface PlaybackSource {
   id: number
   label: string
   quality: string
   url: string
-  format: 'MP4' | 'WEBM'
+  format: 'MP4' | 'WEBM' | 'HLS'
 }
 
 export interface Episode {
@@ -41,7 +41,8 @@ export async function listEpisodes(workId: number, signal: AbortSignal, allNodes
 }
 
 export function episodeLabel(episode: Episode) {
-  return episode.edition === 'PREVIEW' ? '预告 ' + episode.number : '第 ' + episode.number + ' 集'
+  if (episode.edition === 'EPISODE') return '第 ' + episode.number + ' 集'
+  return { PREVIEW: '预告', OVA: 'OVA', SPECIAL: '特别篇' }[episode.edition] + ' ' + episode.number
 }
 
 export function timeLabel(seconds: number) {

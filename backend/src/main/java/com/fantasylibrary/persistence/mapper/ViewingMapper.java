@@ -7,7 +7,8 @@ import org.apache.ibatis.annotations.*;
 @Mapper
 public interface ViewingMapper {
     @Select("""
-            SELECT e.work_id, e.id AS episode_id, e.edition, e.episode_no, e.duration_seconds, s.media_url AS url
+            SELECT e.work_id, e.id AS episode_id, e.edition, e.episode_no,
+                   COALESCE(s.duration_seconds, e.duration_seconds) AS duration_seconds, s.media_url AS url
             FROM fl_episode_source s JOIN fl_episode e ON e.id = s.episode_id
             JOIN fl_playback_node n ON n.id = e.node_id JOIN fl_work w ON w.id = e.work_id
             WHERE s.id = #{sourceId} AND e.work_id = #{workId}

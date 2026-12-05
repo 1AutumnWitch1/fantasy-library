@@ -1,5 +1,6 @@
 package com.fantasylibrary.api;
 
+import com.fantasylibrary.admin.WorkEditorialModels.WorkRemoval;
 import com.fantasylibrary.playback.PlaybackEditorialModels.Episode;
 import com.fantasylibrary.playback.PlaybackEditorialModels.EpisodeDraft;
 import com.fantasylibrary.playback.PlaybackEditorialModels.Node;
@@ -48,17 +49,28 @@ public class PlaybackEditorialController {
         return ApiResponse.success(null);
     }
 
+    @DeleteMapping("/nodes/{nodeId}")
+    public ApiResponse<WorkRemoval> deleteNode(@PathVariable @Positive long workId, @PathVariable @Positive long nodeId) {
+        return ApiResponse.success(editorial.deleteNode(workId, nodeId));
+    }
+
     @PostMapping("/episodes")
     @ResponseStatus(HttpStatus.CREATED)
-    public ApiResponse<Void> createEpisode(@PathVariable @Positive long workId, @Valid @RequestBody EpisodeDraft draft) {
-        editorial.saveEpisode(workId, null, draft);
-        return ApiResponse.success(null);
+    public ApiResponse<Long> createEpisode(@PathVariable @Positive long workId, @Valid @RequestBody EpisodeDraft draft) {
+        return ApiResponse.success(editorial.saveEpisode(workId, null, draft));
     }
 
     @PutMapping("/episodes/{episodeId}")
     public ApiResponse<Void> editEpisode(@PathVariable @Positive long workId, @PathVariable @Positive long episodeId,
                                          @Valid @RequestBody EpisodeDraft draft) {
         editorial.saveEpisode(workId, episodeId, draft);
+        return ApiResponse.success(null);
+    }
+
+    @DeleteMapping("/episodes/{episodeId}")
+    public ApiResponse<Void> deleteEpisode(@PathVariable @Positive long workId,
+                                           @PathVariable @Positive long episodeId) {
+        editorial.deleteEpisode(workId, episodeId);
         return ApiResponse.success(null);
     }
 

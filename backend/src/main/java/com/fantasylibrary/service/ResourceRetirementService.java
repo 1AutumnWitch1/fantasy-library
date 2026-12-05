@@ -12,6 +12,7 @@ import com.fantasylibrary.media.MediaStoreException;
 import com.fantasylibrary.media.ObjectMediaStore;
 import com.fantasylibrary.persistence.mapper.ResourceRetirementMapper;
 import com.fantasylibrary.persistence.mapper.ResourceRetirementMapper.ReferenceKind;
+import com.fantasylibrary.persistence.mapper.ResourceRetirementMapper.WorkAsset;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.beans.factory.ObjectProvider;
@@ -22,6 +23,7 @@ import org.springframework.stereotype.Service;
 import org.springframework.transaction.support.TransactionTemplate;
 
 import java.util.LinkedHashMap;
+import java.util.List;
 
 import static com.fantasylibrary.admin.LibraryAdminModels.ResourceChange.*;
 
@@ -101,21 +103,37 @@ public class ResourceRetirementService {
         return transactions.getObject().execute(status -> {
             db.lockReferences();
             if (db.lockWork(id) == null) return new WorkRemoval(0, 0);
-            var files = new LinkedHashMap<String, ReferenceKind>();
-            for (var asset : db.workAssets(id)) {
-                String key = objectKey(asset.kind(), asset.location());
-                if (key != null) files.putIfAbsent(key, asset.kind());
-            }
-
+            var assets = db.workAssets(id);
             // Oracle cascades through work-owned records and clears the optional link on forum posts.
             db.deleteWork(id);
-
-            int queued = 0;
-            for (var file : files.entrySet()) {
-                if (queueIfUnreferenced(db, file.getValue(), file.getKey())) queued++;
-            }
-            return new WorkRemoval(queued, files.size() - queued);
+            return queueRemovedAssets(db, assets);
         });
+    }
+
+    public WorkRemoval removePlaybackLine(long workId, long nodeId) {
+        var db = mapper();
+        return transactions.getObject().execute(status -> {
+            db.lockReferences();
+            if (db.lockPlaybackWork(workId) == null) throw new CatalogProblem(CatalogProblem.Reason.WORK_NOT_FOUND);
+            var assets = db.playbackLineAssets(workId, nodeId);
+            if (db.deletePlaybackLine(workId, nodeId) == 0) {
+                throw new AccountProblem(HttpStatus.NOT_FOUND, Code.ROUTE_NOT_FOUND, "找不到该播放线路");
+            }
+            return queueRemovedAssets(db, assets);
+        });
+    }
+
+    private static WorkRemoval queueRemovedAssets(ResourceRetirementMapper db, List<WorkAsset> assets) {
+        var files = new LinkedHashMap<String, ReferenceKind>();
+        for (var asset : assets) {
+            String key = objectKey(asset.kind(), asset.location());
+            if (key != null) files.putIfAbsent(key, asset.kind());
+        }
+        int queued = 0;
+        for (var file : files.entrySet()) {
+            if (queueIfUnreferenced(db, file.getValue(), file.getKey())) queued++;
+        }
+        return new WorkRemoval(queued, files.size() - queued);
     }
 
     private static boolean queueIfUnreferenced(ResourceRetirementMapper db, ReferenceKind kind, String key) {

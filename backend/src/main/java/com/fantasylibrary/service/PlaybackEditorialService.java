@@ -2,6 +2,7 @@ package com.fantasylibrary.service;
 
 import com.fantasylibrary.account.AccountProblem;
 import com.fantasylibrary.admin.LibraryAdminModels.NodeKind;
+import com.fantasylibrary.admin.WorkEditorialModels.WorkRemoval;
 import com.fantasylibrary.api.ApiResponse.Code;
 import com.fantasylibrary.catalog.model.CatalogProblem;
 import com.fantasylibrary.persistence.mapper.PlaybackEditorialMapper;
@@ -40,7 +41,7 @@ public class PlaybackEditorialService {
         if (db.anime(workId) == null) throw missingWork();
         var sources = db.sources(workId).stream().collect(Collectors.groupingBy(
                 SourceRow::episodeId, Collectors.mapping(row ->
-                        new Source(row.id(), row.label(), row.quality(), row.url(), row.format(), row.listed()),
+                        new Source(row.id(), row.label(), row.quality(), row.url(), row.format(), row.listed(), row.durationSeconds()),
                         Collectors.toUnmodifiableList())));
         return playback.getObject().episodes(workId).stream().map(row -> new Episode(row.id(), row.edition(), row.number(),
                 row.title(), row.durationSeconds(), sources.getOrDefault(row.id(), List.of()), row.nodeId())).toList();
@@ -50,6 +51,10 @@ public class PlaybackEditorialService {
         var db = editor();
         if (db.anime(workId) == null) throw missingWork();
         return db.nodes(workId);
+    }
+
+    public WorkRemoval deleteNode(long workId, long nodeId) {
+        return retirement.removePlaybackLine(workId, nodeId);
     }
 
     public void saveNode(long workId, Long nodeId, NodeDraft draft) {
@@ -66,10 +71,10 @@ public class PlaybackEditorialService {
         }
     }
 
-    public void saveEpisode(long workId, Long episodeId, EpisodeDraft draft) {
+    public long saveEpisode(long workId, Long episodeId, EpisodeDraft draft) {
         var db = editor();
         try {
-            transactions.getObject().executeWithoutResult(status -> {
+            return transactions.getObject().execute(status -> {
                 if (db.lockAnime(workId) == null) throw missingWork();
                 var nodeId = draft.nodeId();
                 if (episodeId != null) {
@@ -93,13 +98,24 @@ public class PlaybackEditorialService {
                         draft.durationSeconds(), targetNode);
                 if (episodeId == null) {
                     db.addEpisode(workId, clean);
+                    return db.findEpisode(workId, clean);
                 } else if (db.updateEpisode(workId, episodeId, clean) == 0) {
                     throw missingResource("找不到该分集");
                 }
+                return episodeId;
             });
         } catch (DuplicateKeyException error) {
             throw conflict("该线路和分集类型下已存在相同编号");
         }
+    }
+
+    public void deleteEpisode(long workId, long episodeId) {
+        var db = editor();
+        transactions.getObject().executeWithoutResult(status -> {
+            if (db.lockAnime(workId) == null) throw missingWork();
+            if (db.lockEpisode(workId, episodeId) == null) throw missingResource("找不到该分集");
+            if (db.deleteEmptyEpisode(workId, episodeId) == 0) throw conflict("请先删除此线路该分集下的视频");
+        });
     }
 
     public void saveSource(long workId, long episodeId, Long sourceId, SourceDraft draft) {
@@ -107,11 +123,18 @@ public class PlaybackEditorialService {
         var clean = normalize(draft);
         transactions.getObject().executeWithoutResult(status -> {
             retirement.requireAttachable(NodeKind.PLAYBACK, clean.url());
+            if (db.lockAnime(workId) == null) throw missingWork();
             if (db.lockEpisode(workId, episodeId) == null) throw missingResource("找不到该分集");
             if (sourceId == null) {
-                db.addSource(episodeId, clean);
-            } else if (db.updateSource(episodeId, sourceId, clean) == 0) {
-                throw missingResource("找不到该播放节点");
+                if (db.identicalSource(episodeId, clean) == 0) db.addSource(episodeId, clean);
+            } else {
+                long target = clean.targetEpisodeId() == null ? episodeId : clean.targetEpisodeId();
+                if (target != episodeId && db.lockEpisode(workId, target) == null) {
+                    throw missingResource("找不到目标分集");
+                }
+                if (db.updateSource(episodeId, target, sourceId, clean) == 0) {
+                    throw missingResource("找不到该播放节点");
+                }
             }
         });
     }
@@ -124,7 +147,8 @@ public class PlaybackEditorialService {
         if (address.startsWith(LOCAL_MEDIA) && !address.endsWith("." + draft.format().name().toLowerCase(Locale.ROOT))) {
             throw new AccountProblem(HttpStatus.BAD_REQUEST, Code.INVALID_ARGUMENT, "视频格式与站内资源路径不一致");
         }
-        return new SourceDraft(draft.label().strip(), draft.quality().strip(), address, draft.format());
+        return new SourceDraft(draft.label().strip(), draft.quality().strip(), address, draft.format(),
+                draft.durationSeconds(), draft.targetEpisodeId(), draft.listed());
     }
 
     private PlaybackEditorialMapper editor() {

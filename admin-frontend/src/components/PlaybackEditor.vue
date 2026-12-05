@@ -1,250 +1,449 @@
 <script setup lang="ts">
+import { isAxiosError } from 'axios'
 import { computed, onScopeDispose, ref, watch } from 'vue'
 import { accountError } from '../api/account'
-import { setNodeListed, type ResourceChange } from '../api/admin'
-import { confirmResourceRemoval, resourceChangeMessage } from './resourcePublication'
-import { listEditorialEpisodes, listPlaybackLines, saveEditorialEpisode, saveEditorialSource, savePlaybackLine,
-  type Episode, type EpisodeDraft, type PlaybackLine, type PlaybackLineDraft, type Source, type SourceDraft } from '../api/editorialMedia'
+import { setNodeListed } from '../api/admin'
+import { deleteEditorialEpisode, deletePlaybackLine, listEditorialEpisodes, listPlaybackLines, saveEditorialEpisode, saveEditorialSource, savePlaybackLine, uploadMedia,
+  type Edition, type Episode, type EpisodeDraft, type PlaybackLine, type PlaybackLineDraft, type Source, type SourceDraft } from '../api/editorialMedia'
+import PlaybackBatchUpload from './PlaybackBatchUpload.vue'
 import PlaybackEpisodeForm from './PlaybackEpisodeForm.vue'
 import PlaybackSourceForm from './PlaybackSourceForm.vue'
+import { externalAddress, type BatchChanges, type UploadRow } from './playbackBatch'
+import { defaultTitle, durationLabel, editions, fileIssue, qualities, validDuration } from './playbackMetadata'
+import { confirmResourceRemoval, resourceChangeMessage } from './resourcePublication'
 
-const props = defineProps<{ workId: number }>()
+const props = defineProps<{ workId: number; workTitle: string }>()
 const blocking = defineModel<boolean>('busy', { default: false })
 const episodes = ref<Episode[]>([])
 const lines = ref<PlaybackLine[]>([])
-const lineId = ref<number>()
-const activeLine = computed(() => lines.value.find(line => line.id === lineId.value))
-const lineEpisodes = computed(() => episodes.value.filter(item => item.nodeId === lineId.value))
-const lineEditor = ref<{ id?: number; draft: PlaybackLineDraft }>()
-const activeId = ref<number>()
-const active = computed(() => lineEpisodes.value.find(item => item.id === activeId.value))
-const episodeEditor = ref<{ id?: number; draft: EpisodeDraft }>()
-const sourceEditor = ref<{ id?: number; draft: SourceDraft }>()
-const revision = ref(0)
+const activeLine = ref<number>()
+const lineFilter = ref<number>()
+const filter = ref<Edition | ''>('')
+const selected = ref<number[]>([])
 const loading = ref(true)
-const saving = ref(false)
-const uploading = ref(false)
+const busy = ref(false)
 const error = ref('')
 const notice = ref('')
-let preferred: EpisodeDraft | undefined
-let preferredLine: string | undefined
+const drawerError = ref('')
+const progress = ref<number | null>(null)
+const drawer = ref<HTMLDialogElement>()
+const batch = ref<BatchChanges>({})
+const stagedBatch = ref<{ ids: number[]; changes: BatchChanges }>()
+const emptyEpisode = (nodeId: number, edition: Edition, number: number): EpisodeDraft =>
+  ({ nodeId, edition, number, title: defaultTitle(edition, number), durationSeconds: 0 })
+type SourceFields = Omit<SourceDraft, 'format'> & { format: SourceDraft['format'] | '' }
+type Editor =
+  | { kind: 'line'; id?: number; draft: PlaybackLineDraft }
+  | { kind: 'episode'; id?: number; draft: EpisodeDraft }
+  | { kind: 'source'; original?: { episode: Episode; source: Source }; destination: EpisodeDraft; draft: SourceFields }
+  | { kind: 'upload'; line: number }
+  | { kind: 'batch' }
+const editor = ref<Editor>()
+let singleUpload: { file: File; url: string; format?: SourceDraft['format'] } | undefined
+let transfer: AbortController | undefined
+const playbackError = (failure: unknown) => !isAxiosError(failure) && failure instanceof Error
+  ? failure.message : accountError(failure)
 
-watch([saving, uploading], ([isSaving, isUploading]) => { blocking.value = isSaving || isUploading }, { flush: 'sync' })
-onScopeDispose(() => { blocking.value = false })
+const rows = computed(() => {
+  const group = new Map<string, { key: string; edition: Edition; number: number; title: string; cells: Map<number, Episode> }>()
+  for (const item of episodes.value) {
+    const key = item.edition + ':' + item.number
+    if (!group.has(key)) group.set(key, { key, edition: item.edition, number: item.number, title: item.title, cells: new Map() })
+    group.get(key)!.cells.set(item.nodeId, item)
+  }
+  const order = Object.keys(editions)
+  return [...group.values()].sort((a, b) => order.indexOf(a.edition) - order.indexOf(b.edition) || a.number - b.number)
+})
+const visibleRows = computed(() => rows.value.filter(row => !filter.value || row.edition === filter.value))
+const visibleLines = computed(() => lineFilter.value ? lines.value.filter(line => line.id === lineFilter.value) : lines.value)
+const allSources = computed(() => episodes.value.flatMap(episode => episode.sources.map(source => ({ episode, source }))))
+const drawerTitle = computed(() => {
+  switch (editor.value?.kind) {
+    case 'line': return editor.value.id ? '编辑播放来源' : '新增播放来源'
+    case 'episode': return editor.value.id ? '编辑分集' : '新增分集'
+    case 'source': return editor.value.original ? '编辑视频' : '添加视频'
+    case 'upload': return '批量导入'
+    case 'batch': return '批量编辑'
+    default: return ''
+  }
+})
 
-watch([() => props.workId, revision], async ([workId], _, onCleanup) => {
+watch(busy, state => { blocking.value = state }, { flush: 'sync' })
+onScopeDispose(() => { blocking.value = false; transfer?.abort() })
+watch(() => props.workId, (workId, _, clean) => {
   const request = new AbortController()
-  onCleanup(() => request.abort())
+  clean(() => request.abort())
+  void reload(workId, request.signal)
+}, { immediate: true })
+
+async function reload(workId = props.workId, signal?: AbortSignal) {
   loading.value = true
   error.value = ''
   try {
-    const [result, available] = await Promise.all([
-      listEditorialEpisodes(workId, request.signal), listPlaybackLines(workId, request.signal),
-    ])
-    if (request.signal.aborted) return
-    episodes.value = result
+    const request = signal ?? new AbortController().signal
+    const [items, available] = await Promise.all([listEditorialEpisodes(workId, request), listPlaybackLines(workId, request)])
+    if (request.aborted || workId !== props.workId) return
+    episodes.value = items
     lines.value = available
-    if (preferredLine) {
-      lineId.value = available.find(line => line.label === preferredLine)?.id
-      preferredLine = undefined
-    }
-    if (!activeLine.value) lineId.value = available[0]?.id
-    if (preferred) {
-      const selection = preferred
-      lineId.value = selection.nodeId
-      activeId.value = result.find(item => item.nodeId === selection.nodeId &&
-        item.edition === selection.edition && item.number === selection.number)?.id
-      preferred = undefined
-    }
-    if (!active.value) activeId.value = lineEpisodes.value[0]?.id
+    if (!available.some(line => line.id === activeLine.value)) activeLine.value = available[0]?.id
+    if (!available.some(line => line.id === lineFilter.value)) lineFilter.value = undefined
+    const ids = new Set(items.flatMap(item => item.sources.map(source => source.id)))
+    selected.value = selected.value.filter(id => ids.has(id))
   } catch (failure) {
-    if (!request.signal.aborted) error.value = accountError(failure)
+    if (!signal?.aborted) error.value = playbackError(failure)
   } finally {
-    if (!request.signal.aborted) loading.value = false
+    if (!signal?.aborted) loading.value = false
   }
-}, { immediate: true })
-
-function selectLine() {
-  lineEditor.value = undefined
-  activeId.value = lineEpisodes.value[0]?.id
-  selectEpisode()
 }
 
+function open(value: Editor) {
+  if (busy.value || loading.value) return
+  drawerError.value = ''
+  notice.value = ''
+  singleUpload = undefined
+  editor.value = value
+  drawer.value?.showModal()
+}
+function close(force = false) {
+  if (busy.value && !force) return
+  drawer.value?.close()
+  editor.value = undefined
+  singleUpload = undefined
+}
 function editLine(line?: PlaybackLine) {
-  selectEpisode()
-  lineEditor.value = line
-    ? { id: line.id, draft: { label: line.label, listed: line.listed } }
-    : { draft: { label: '', listed: true } }
+  open({ kind: 'line', id: line?.id, draft: { label: line?.label ?? '', listed: line?.listed ?? true } })
 }
-
-function persistLine() {
-  const editor = lineEditor.value
-  if (!editor) return
-  const draft = { ...editor.draft }
-  void change(async () => {
-    await savePlaybackLine(props.workId, editor.id, draft)
-    preferredLine = draft.label.trim()
-    lineEditor.value = undefined
-  }, '播放线路已保存。')
-}
-
 function editEpisode(episode?: Episode) {
-  if (!lineId.value) return
-  lineEditor.value = undefined
-  sourceEditor.value = undefined
-  error.value = ''
-  notice.value = ''
-  episodeEditor.value = episode
-    ? { id: episode.id, draft: { nodeId: episode.nodeId, edition: episode.edition, number: episode.number, title: episode.title, durationSeconds: episode.durationSeconds } }
-    : { draft: { nodeId: lineId.value, edition: 'EPISODE', number: Math.min(999999, 1 + Math.max(0,
-      ...lineEpisodes.value.filter(item => item.edition === 'EPISODE').map(item => item.number))),
-      title: '', durationSeconds: 60 } }
+  const line = episode?.nodeId ?? activeLine.value
+  if (!line) return
+  const kind = episode?.edition ?? (filter.value || 'EPISODE')
+  const used = new Set(episodes.value.filter(item => item.nodeId === line && item.edition === kind).map(item => item.number))
+  let next = 1
+  while (used.has(next)) next++
+  open({ kind: 'episode', id: episode?.id, draft: episode ?? emptyEpisode(line, kind, next) })
+}
+function editSource(line: PlaybackLine, edition: Edition, number: number, episode?: Episode, source?: Source) {
+  activeLine.value = line.id
+  open({ kind: 'source', destination: episode ?? emptyEpisode(line.id, edition, number),
+    original: episode && source ? { episode, source } : undefined,
+    draft: source ? { ...source, quality: source.quality === '待确认' ? '' : source.quality } :
+      { label: line.label, quality: '', format: '', url: '', listed: false, durationSeconds: null } })
 }
 
-function editSource(source?: Source) {
-  lineEditor.value = undefined
-  episodeEditor.value = undefined
-  error.value = ''
+async function mutate(operation: () => Promise<string>, keepOpen = false) {
+  if (busy.value) return
+  busy.value = true
   notice.value = ''
-  sourceEditor.value = source
-    ? { id: source.id, draft: { label: source.label, quality: source.quality, url: source.url, format: source.format } }
-    : { draft: { label: '', quality: '', url: '', format: 'MP4' } }
-}
-
-function selectEpisode() {
-  episodeEditor.value = undefined
-  sourceEditor.value = undefined
+  drawerError.value = ''
   error.value = ''
-  notice.value = ''
-}
-
-async function change(operation: () => Promise<void | ResourceChange>, success = '') {
-  if (saving.value || uploading.value) return
-  saving.value = true
-  error.value = ''
-  notice.value = ''
   try {
-    const result = await operation()
-    notice.value = result ? resourceChangeMessage(result) : success
-    revision.value++
+    notice.value = await operation()
+    if (!keepOpen) close(true)
+    await reload()
   } catch (failure) {
-    error.value = accountError(failure)
+    if (editor.value) drawerError.value = playbackError(failure)
+    else error.value = playbackError(failure)
   } finally {
-    saving.value = false
+    progress.value = null
+    busy.value = false
   }
 }
-
-function persistEpisode(draft: EpisodeDraft) {
-  const editor = episodeEditor.value
-  if (!editor) return
-  void change(async () => {
-    await saveEditorialEpisode(props.workId, editor.id, draft)
-    preferred = draft
-    episodeEditor.value = undefined
-  }, '分集已保存。')
-}
-
-function persistSource(draft: SourceDraft) {
-  const editor = sourceEditor.value
-  const episode = active.value
-  if (!episode || !editor) return
-  void change(async () => {
-    await saveEditorialSource(props.workId, episode.id, editor.id, draft)
-    sourceEditor.value = undefined
-  }, '本集来源已保存。新来源上架后可播放。')
-}
-
-function changeSource(source: Source, listed: boolean) {
-  if (blocking.value || (!listed && !confirmResourceRemoval(source.label))) return
-  void change(async () => {
-    const result = await setNodeListed({ id: source.id, kind: 'PLAYBACK' }, listed, !listed)
-    if (!listed && sourceEditor.value?.id === source.id) sourceEditor.value = undefined
-    return result
+function persistLine() {
+  const dialog = editor.value
+  if (dialog?.kind !== 'line') return
+  void mutate(async () => {
+    await savePlaybackLine(props.workId, dialog.id, dialog.draft)
+    if (!dialog.id) {
+      const current = await listPlaybackLines(props.workId, new AbortController().signal)
+      activeLine.value = current.find(line => line.label === dialog.draft.label)?.id
+      lineFilter.value = undefined
+    }
+    return '播放来源已保存。'
   })
+}
+function removeLine(line: PlaybackLine) {
+  if (busy.value || loading.value) return
+  const affected = episodes.value.filter(episode => episode.nodeId === line.id)
+  const videos = affected.reduce((count, episode) => count + episode.sources.length, 0)
+  if (!window.confirm(`永久删除播放来源「${line.label}」及其 ${affected.length} 个分集、${videos} 个视频记录？仅此来源引用的本地文件也会进入清理队列。`)) return
+  void mutate(async () => {
+    const result = await deletePlaybackLine(props.workId, line.id)
+    const cleanup = result.queuedFiles ? ` ${result.queuedFiles} 个本地文件已加入清理队列。` : ''
+    const shared = result.sharedFiles ? ` 已保留 ${result.sharedFiles} 个共享文件。` : ''
+    return `播放来源「${line.label}」已删除。` + cleanup + shared
+  })
+}
+function persistEpisode(draft: EpisodeDraft) {
+  const dialog = editor.value
+  if (dialog?.kind !== 'episode') return
+  void mutate(async () => {
+    await saveEditorialEpisode(props.workId, dialog.id, draft)
+    return '分集已保存。'
+  })
+}
+
+function lookup(target: EpisodeDraft) {
+  return episodes.value.find(item => item.nodeId === target.nodeId && item.edition === target.edition && item.number === target.number)
+}
+async function ensureEpisode(target: EpisodeDraft) {
+  const found = lookup(target)
+  if (found) return found.id
+  try {
+    const id = await saveEditorialEpisode(props.workId, undefined, target)
+    if (!id) throw new Error('没有收到新分集编号，请重新读取分集。')
+    episodes.value.push({ ...target, id, sources: [] })
+    return id
+  } catch (failure) {
+    if (!isAxiosError(failure) || failure.response?.status !== 409) throw failure
+    episodes.value = await listEditorialEpisodes(props.workId)
+    const recent = lookup(target)
+    if (!recent) throw failure
+    return recent.id
+  }
+}
+async function upload(file: File, onProgress: (percent: number) => void) {
+  const issue = fileIssue(file)
+  if (issue) throw new Error(issue)
+  const controller = new AbortController()
+  transfer = controller
+  try { return await uploadMedia('playback', file, controller.signal, onProgress) }
+  finally { transfer = undefined }
+}
+function persistSource(draft: SourceDraft, target: EpisodeDraft, file?: File) {
+  const dialog = editor.value
+  if (dialog?.kind !== 'source') return
+  void mutate(async () => {
+    if (file) {
+      if (singleUpload?.file !== file) {
+        progress.value = 0
+        singleUpload = { file, ...await upload(file, percent => { progress.value = percent }) }
+      }
+      if (singleUpload.format && singleUpload.format !== draft.format) throw new Error('选择的格式与上传文件不一致。')
+      draft.url = singleUpload.url
+    }
+    const targetId = await ensureEpisode(target)
+    const original = dialog.original
+    await saveEditorialSource(props.workId, original?.episode.id ?? targetId, original?.source.id,
+      { ...draft, targetEpisodeId: original ? targetId : undefined })
+    return '视频已保存。'
+  })
+}
+function removeSource(source: Source) {
+  if (!confirmResourceRemoval(source.label)) return
+  void mutate(async () => resourceChangeMessage(await setNodeListed({ id: source.id, kind: 'PLAYBACK' }, false, true)))
+}
+function removeEpisode(line: PlaybackLine, episode: Episode) {
+  if (busy.value || loading.value || episode.sources.length) return
+  const title = defaultTitle(episode.edition, episode.number)
+  if (!window.confirm(`删除「${line.label}」线路的「${title}」？`)) return
+  void mutate(async () => {
+    await deleteEditorialEpisode(props.workId, episode.id)
+    return `「${line.label}」的「${title}」已删除。`
+  })
+}
+function selectSource(id: number, checked: boolean) {
+  selected.value = checked ? [...selected.value, id] : selected.value.filter(value => value !== id)
+}
+function openBatchEdit() {
+  batch.value = { ...stagedBatch.value?.changes }
+  open({ kind: 'batch' })
+}
+function stageBatchEdit() {
+  const current = { ...batch.value }
+  if (!Object.values(current).some(value => value !== undefined && value !== '')) {
+    drawerError.value = '请选择至少一个要修改的字段。'
+    return
+  }
+  stagedBatch.value = { ids: [...selected.value], changes: current }
+  close()
+  notice.value = `已准备修改 ${selected.value.length} 个视频，请点击「保存批量修改」。`
+}
+function persistBatchEdit() {
+  const plan = stagedBatch.value
+  if (!plan) return
+  const current = plan.changes
+  const items = allSources.value.filter(({ source }) => plan.ids.includes(source.id))
+  void mutate(async () => {
+    const failures: string[] = []
+    const failedIds: number[] = []
+    for (const { episode, source } of items) {
+      try {
+        const target = current.nodeId && current.nodeId !== episode.nodeId
+          ? await ensureEpisode({ nodeId: current.nodeId, edition: episode.edition, number: episode.number,
+            title: episode.title, durationSeconds: episode.durationSeconds }) : episode.id
+        await saveEditorialSource(props.workId, episode.id, source.id, { ...source, targetEpisodeId: target,
+          quality: current.quality || source.quality, format: current.format ?? source.format,
+          durationSeconds: validDuration(current.duration) ? current.duration : source.durationSeconds,
+          listed: current.listed ?? source.listed })
+        selectSource(source.id, false)
+      } catch (failure) {
+        failedIds.push(source.id)
+        failures.push(source.label + ' · ' + defaultTitle(episode.edition, episode.number) + '：' + playbackError(failure))
+      }
+    }
+    stagedBatch.value = failedIds.length ? { ids: failedIds, changes: current } : undefined
+    return `已保存 ${items.length - failures.length} 项${failures.length ? `，失败 ${failures.length} 项。\n${failures.join('\n')}` : '。'}`
+  }, true)
+}
+function persistUploads(items: UploadRow[]) {
+  void mutate(async () => {
+    let saved = 0
+    for (const row of items) {
+      row.status = 'uploading'
+      row.issue = ''
+      try {
+        if (!row.number || !row.format) throw new Error('请确认集号和视频格式。')
+        const line = lines.value.find(item => item.id === row.nodeId)
+        if (!line) throw new Error('播放来源已不存在。')
+        const media = row.media
+        let url: string
+        if (media.kind === 'local') {
+          if (!media.uploaded) media.uploaded = await upload(media.file, value => { row.progress = value })
+          if (media.uploaded.format && media.uploaded.format !== row.format) throw new Error('选择的格式与上传文件不一致。')
+          url = media.uploaded.url
+        } else {
+          if (!externalAddress(media.url)) throw new Error('须填写有效的 HTTPS 播放地址。')
+          url = media.url
+        }
+        const duration = validDuration(row.duration) ? row.duration : null
+        const id = await ensureEpisode({ nodeId: line.id, edition: row.edition, number: row.number,
+          title: row.title, durationSeconds: duration ?? 0 })
+        await saveEditorialSource(props.workId, id, undefined, { label: line.label, quality: row.quality || '待确认',
+          format: row.format, url, durationSeconds: duration, listed: false })
+        row.status = 'saved'
+        saved++
+      } catch (failure) {
+        row.status = 'failed'
+        row.issue = playbackError(failure)
+      }
+    }
+    return `已保存 ${saved} 项，失败 ${items.length - saved} 项。新视频等待上架。`
+  }, true)
 }
 </script>
 
 <template>
-  <section class="admin-panel playback-editor">
-    <div class="playback-actions playback-header">
-      <h2>番剧播放来源</h2>
-      <button type="button" :disabled="blocking || loading" @click="editLine()">新增播放来源</button>
-    </div>
-    <p v-if="loading" role="status">正在读取来源和分集…</p>
-    <p v-if="notice" role="status">{{ notice }}</p>
-    <p v-if="error" class="forum-error" role="alert">{{ error }} <button type="button" @click="revision++">重试读取</button></p>
-    <form v-if="lineEditor" class="editor-form" @submit.prevent="persistLine">
-      <fieldset :disabled="saving">
-        <label>来源名称<input v-model.trim="lineEditor.draft.label" maxlength="100" required></label>
-        <label class="line-public"><input v-model="lineEditor.draft.listed" type="checkbox">显示此来源</label>
-        <div class="editor-form-actions">
-          <button class="primary" type="submit">保存播放来源</button>
-          <button type="button" @click="lineEditor = undefined">取消</button>
-        </div>
-      </fieldset>
-    </form>
-    <div v-if="activeLine" class="playback-actions episode-choice">
-      <label>播放来源
-        <select v-model.number="lineId" :disabled="blocking || loading" @change="selectLine">
-          <option v-for="line in lines" :key="line.id" :value="line.id">{{ line.label }}{{ line.listed ? '' : '（已隐藏）' }}</option>
-        </select>
-      </label>
-      <button type="button" :disabled="blocking || loading" @click="editLine(activeLine)">编辑播放来源</button>
-      <button type="button" :disabled="blocking || loading" @click="editEpisode()">新增分集</button>
-    </div>
-    <PlaybackEpisodeForm v-if="episodeEditor" :key="episodeEditor.id ?? 'new'" :initial="episodeEditor.draft"
-      :lines="lines" :busy="saving" @save="persistEpisode" @cancel="episodeEditor = undefined" />
-    <template v-if="lineEpisodes.length">
-      <div class="playback-actions episode-choice">
-        <label>选择分集
-          <select v-model="activeId" :disabled="blocking || loading" @change="selectEpisode">
-            <option v-for="episode in lineEpisodes" :key="episode.id" :value="episode.id">
-              {{ episode.edition === 'EPISODE' ? '正片' : '预告' }} {{ episode.number }} · {{ episode.title }}
-            </option>
-          </select>
-        </label>
-        <button type="button" :disabled="blocking || loading" @click="editEpisode(active)">编辑分集</button>
-        <button type="button" :disabled="blocking || loading" @click="editSource()">添加视频</button>
+  <section class="admin-panel workbench">
+    <header class="workbench-header">
+      <div>
+        <h2>番剧播放来源</h2>
+        <p class="work-name">{{ workTitle }}</p>
       </div>
-      <PlaybackSourceForm v-if="sourceEditor" :key="sourceEditor.id ?? 'new'" :initial="sourceEditor.draft"
-        :busy="saving" @uploading="uploading = $event" @save="persistSource" @cancel="sourceEditor = undefined" />
-      <ul v-if="active?.sources.length" class="playback-sources">
-        <li v-for="source in active.sources" :key="source.id">
-          <div>
-            <strong>{{ source.label }}</strong>
-            <span>{{ source.quality }} · {{ source.format }} · {{ source.listed ? '已上架' : '待上架' }}</span>
-          </div>
-          <div class="playback-actions">
-            <button type="button" :disabled="blocking || loading" @click="editSource(source)">编辑视频</button>
-            <button v-if="!source.listed" type="button" :disabled="blocking || loading" @click="changeSource(source, true)">上架</button>
-            <button type="button" :disabled="blocking || loading" @click="changeSource(source, false)">
-              {{ source.listed ? '下架并删除' : '删除' }}
-            </button>
-          </div>
-        </li>
-      </ul>
-      <p v-else>本集暂无视频来源。</p>
-    </template>
-    <p v-else-if="!loading && !error && !episodeEditor && !lineEditor">
-      {{ activeLine ? '当前线路还没有分集。' : '先新增线路，再录入分集和视频来源。' }}
+      <div class="actions">
+        <button type="button" :disabled="busy || loading || !activeLine" @click="open({ kind: 'upload', line: activeLine! })">批量导入</button>
+        <button type="button" :disabled="busy || loading || !selected.length" @click="openBatchEdit">批量编辑{{ selected.length ? ' · ' + selected.length : '' }}</button>
+        <button class="primary" type="button" :disabled="busy || loading || !stagedBatch" @click="persistBatchEdit">保存批量修改</button>
+      </div>
+      <dl class="inventory">
+        <div><dt>播放来源</dt><dd>{{ lines.length }}</dd></div>
+        <div><dt>分集</dt><dd>{{ rows.length }}</dd></div>
+        <div><dt>已配置视频</dt><dd>{{ allSources.length }}</dd></div>
+      </dl>
+    </header>
+
+    <p v-if="loading" role="status">正在读取来源和分集…</p>
+    <p v-if="notice" role="status" class="notice">{{ notice }}</p>
+    <p v-if="error" role="alert" class="forum-error">{{ error }} <button type="button" :disabled="busy || loading" @click="reload()">重试读取</button></p>
+    <div class="line-tools">
+      <div class="line-list" aria-label="选择批量导入来源">
+        <div v-for="(line, index) in lines" :key="line.id" class="line-card" :data-accent="index % 4" :class="{ active: activeLine === line.id }">
+          <button type="button" :aria-pressed="activeLine === line.id" :disabled="busy || loading" @click="activeLine = line.id">
+            {{ line.label }} <small v-if="!line.listed">已隐藏</small>
+          </button>
+          <button type="button" class="line-edit" :aria-label="'编辑来源 ' + line.label" :disabled="busy || loading" @click="editLine(line)">编辑</button>
+          <button type="button" class="line-edit" :aria-label="'删除来源 ' + line.label" :disabled="busy || loading" @click="removeLine(line)">删除</button>
+        </div>
+      </div>
+      <button type="button" :disabled="busy || loading" @click="editLine()">＋ 新增来源</button>
+    </div>
+
+    <div v-if="lines.length" class="filters">
+      <label>筛选来源<select v-model="lineFilter" :disabled="busy || loading">
+        <option :value="undefined">全部来源</option><option v-for="line in lines" :key="line.id" :value="line.id">{{ line.label }}</option>
+      </select></label>
+      <label>分集类型<select v-model="filter" :disabled="busy || loading">
+        <option value="">全部类型</option><option v-for="(label, edition) in editions" :key="edition" :value="edition">{{ label }}</option>
+      </select></label>
+      <button type="button" :disabled="busy || loading" @click="editEpisode()">＋ 新增分集</button>
+    </div>
+
+    <div v-if="visibleRows.length && visibleLines.length" class="matrix-scroll" tabindex="0" aria-label="分集资源矩阵，可横向滚动">
+      <table class="resource-matrix">
+        <thead><tr><th scope="col">分集</th><th v-for="line in visibleLines" :key="line.id" scope="col">{{ line.label }} <small v-if="!line.listed">已隐藏</small></th></tr></thead>
+        <tbody>
+          <tr v-for="row in visibleRows" :key="row.key">
+            <th scope="row"><small>{{ defaultTitle(row.edition, row.number) }}</small><strong>{{ row.title }}</strong></th>
+            <td v-for="line in visibleLines" :key="line.id">
+              <span class="mobile-line">{{ line.label }} <small v-if="!line.listed">已隐藏</small></span>
+              <template v-for="cell in [row.cells.get(line.id)]" :key="line.id">
+                <div v-for="source in cell?.sources ?? []" :key="source.id" class="media-record">
+                  <label class="select-record">
+                    <input type="checkbox" :checked="selected.includes(source.id)" :disabled="busy || loading"
+                      :aria-label="'选择 ' + line.label + ' ' + row.title + ' ' + source.label"
+                      @change="selectSource(source.id, ($event.target as HTMLInputElement).checked)">
+                  </label>
+                  <button type="button" class="media-edit" :disabled="busy || loading" @click="editSource(line, row.edition, row.number, cell, source)">
+                    <strong>{{ source.label }}</strong>
+                    <span>{{ source.quality }} · {{ source.format }} · {{ durationLabel(source.durationSeconds) }}</span>
+                    <small :class="{ published: source.listed && line.listed }">{{ !line.listed ? '来源已隐藏' : source.listed ? '已上架' : '已配置 · 未上架' }}</small>
+                  </button>
+                  <button type="button" class="remove-button" :disabled="busy || loading" :aria-label="'删除视频 ' + source.label" @click="removeSource(source)">删除</button>
+                </div>
+                <div class="cell-actions">
+                  <button type="button" :class="{ 'empty-cell': !cell?.sources.length }" :disabled="busy || loading"
+                    @click="editSource(line, row.edition, row.number, cell)">＋ 添加视频</button>
+                  <button v-if="cell" type="button" :disabled="busy || loading" @click="editEpisode(cell)">编辑分集</button>
+                  <button v-if="cell && !cell.sources.length" type="button" class="remove-button" :disabled="busy || loading"
+                    @click="removeEpisode(line, cell)">删除分集</button>
+                </div>
+              </template>
+            </td>
+          </tr>
+        </tbody>
+      </table>
+    </div>
+    <p v-else-if="!loading && !error" class="empty-state">
+      {{ !lines.length ? '新增播放来源后，可以批量导入本地视频或外部地址。' : '当前筛选没有分集，可新增分集或直接批量导入。' }}
     </p>
+
+    <datalist id="playback-qualities"><option v-for="quality in qualities" :key="quality" :value="quality"></option></datalist>
+    <dialog ref="drawer" class="workbench-drawer" aria-labelledby="playback-drawer-title" @cancel.prevent="close()">
+      <header class="drawer-header">
+        <h3 id="playback-drawer-title">{{ drawerTitle }}</h3>
+        <button type="button" :disabled="busy" @click="close()">关闭</button>
+      </header>
+      <p v-if="drawerError" class="forum-error drawer-message" role="alert">{{ drawerError }}</p>
+      <p v-if="notice && (editor?.kind === 'batch' || editor?.kind === 'upload')" class="notice drawer-message" role="status">{{ notice }}</p>
+      <form v-if="editor?.kind === 'line'" class="editor-form" @submit.prevent="persistLine">
+        <fieldset :disabled="busy">
+          <label class="wide">来源名称<input v-model.trim="editor.draft.label" maxlength="100" required></label>
+          <label class="checkbox"><input v-model="editor.draft.listed" type="checkbox">显示此来源</label>
+          <div class="editor-form-actions"><button class="primary" type="submit">保存播放来源</button></div>
+        </fieldset>
+      </form>
+      <PlaybackEpisodeForm v-if="editor?.kind === 'episode'" :initial="editor.draft" :lines="lines" :episodes="episodes"
+        :editing="!!editor.id" :busy="busy" @save="persistEpisode" @cancel="close()" />
+      <PlaybackSourceForm v-if="editor?.kind === 'source'" :initial="editor.draft" :destination="editor.destination" :lines="lines"
+        :episodes="episodes" :busy="busy" :progress="progress" @save="persistSource" @cancel="close()" />
+      <PlaybackBatchUpload v-if="editor?.kind === 'upload'" :lines="lines" :episodes="episodes" :node-id="editor.line"
+        :edition="filter || 'EPISODE'" :busy="busy" @save="persistUploads" />
+      <form v-if="editor?.kind === 'batch'" class="editor-form" @submit.prevent="stageBatchEdit">
+        <p>已选 {{ selected.length }} 个视频。留空的字段保留原值。</p>
+        <fieldset :disabled="busy || !selected.length">
+          <label>移动到来源<select v-model="batch.nodeId">
+            <option :value="undefined">保留来源</option><option v-for="line in lines" :key="line.id" :value="line.id">{{ line.label }}</option>
+          </select></label>
+          <label>分辨率<input v-model.trim="batch.quality" list="playback-qualities" maxlength="40" placeholder="保留原值"></label>
+          <label>格式<select v-model="batch.format"><option :value="undefined">保留原值</option><option>MP4</option><option>WEBM</option><option>HLS</option></select></label>
+          <label>时长（秒）<input v-model.number="batch.duration" type="number" min="1" max="9999999" placeholder="保留原值"></label>
+          <label>上架状态<select v-model="batch.listed">
+            <option :value="undefined">保留原状态</option><option :value="true">上架</option><option :value="false">下架</option>
+          </select></label>
+          <div class="editor-form-actions"><button class="primary" type="submit">确认修改内容</button></div>
+        </fieldset>
+      </form>
+    </dialog>
   </section>
 </template>
 
-<style scoped lang="scss">
-.playback-editor { display:grid; gap:.65rem; }
-.playback-editor h2, .playback-editor p { margin:0; }
-.playback-actions { display:flex; align-items:end; flex-wrap:wrap; gap:.5rem; }
-.playback-editor .line-public { display:flex; align-items:center; gap:.45rem; }
-.playback-header { justify-content:space-between; align-items:center; }
-.episode-choice label { flex:1 1 15rem; display:grid; gap:.3rem; }
-.playback-sources { list-style:none; margin:0; padding:0; }
-.playback-sources li { display:flex; flex-wrap:wrap; justify-content:space-between; align-items:center; gap:.5rem; padding:.65rem 0; border-top:1px solid var(--paper-line); }
-.playback-sources span { display:block; margin-top:.2rem; color:var(--paper-muted); font-size:.86rem; }
-:deep(.editor-form) { background:#f6e8cd; border:1px solid var(--paper-line); border-radius:.35rem; padding:.7rem; }
-:deep(.editor-form fieldset) { display:grid; grid-template-columns:repeat(2,minmax(0,1fr)); gap:.55rem; margin:0; padding:0; border:0; }
-:deep(.editor-form label) { display:grid; gap:.3rem; min-width:0; }
-:deep(.editor-form .wide), :deep(.editor-form-actions) { grid-column:1 / -1; }
-:deep(.editor-form-actions) { display:flex; gap:.5rem; flex-wrap:wrap; }
-@media(max-width:470px) { :deep(.editor-form fieldset) { grid-template-columns:1fr; } }
-</style>
+<style scoped src="./playback-workbench.css"></style>

@@ -28,6 +28,16 @@ class PlaybackEditorialServiceTest {
     }
 
     @Test
+    void keepsExternalHlsAndItsEditorialMetadata() {
+        var draft = new SourceDraft("备用线路", "待确认", "https://media.example.com/index.m3u8",
+                Format.HLS, 1240, 51L, false);
+
+        assertEquals(draft, PlaybackEditorialService.normalize(draft));
+        assertThrows(AccountProblem.class, () -> PlaybackEditorialService.normalize(
+                new SourceDraft("本地", "720p", "/api/media/playback/a.mp4", Format.HLS)));
+    }
+
+    @Test
     void rejectsUnsafeSourceAddresses() {
         for (String url : new String[]{"//example.com/a.mp4", "https://user@example.com/a.mp4", "file:///D:/video.mp4",
                 "/api/media/playback/../private.mp4", "/api/media/playback/a.mp4?changed=true"}) {

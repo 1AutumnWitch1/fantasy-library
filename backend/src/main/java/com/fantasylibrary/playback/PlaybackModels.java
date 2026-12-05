@@ -7,8 +7,8 @@ public final class PlaybackModels {
     private PlaybackModels() {
     }
 
-    public enum Edition { EPISODE, PREVIEW }
-    public enum Format { MP4, WEBM }
+    public enum Edition { EPISODE, PREVIEW, OVA, SPECIAL }
+    public enum Format { MP4, WEBM, HLS }
 
     public record EpisodeRow(long id, Edition edition, int number, String title, int durationSeconds,
                              long nodeId, String nodeLabel, boolean nodeListed) {

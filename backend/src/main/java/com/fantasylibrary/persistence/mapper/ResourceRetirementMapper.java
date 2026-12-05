@@ -31,6 +31,19 @@ public interface ResourceRetirementMapper {
     @Delete("DELETE FROM fl_work WHERE id = #{id}")
     void deleteWork(long id);
 
+    @Select("SELECT work_id FROM fl_anime WHERE work_id = #{workId} FOR UPDATE")
+    Long lockPlaybackWork(long workId);
+
+    @Select("""
+            SELECT 'PLAYBACK' AS kind, s.media_url AS location
+            FROM fl_episode_source s JOIN fl_episode e ON e.id = s.episode_id
+            WHERE e.work_id = #{workId} AND e.node_id = #{nodeId}
+            """)
+    List<WorkAsset> playbackLineAssets(@Param("workId") long workId, @Param("nodeId") long nodeId);
+
+    @Delete("DELETE FROM fl_playback_node WHERE work_id = #{workId} AND id = #{nodeId}")
+    int deletePlaybackLine(@Param("workId") long workId, @Param("nodeId") long nodeId);
+
     @Select("SELECT id, media_url AS location FROM fl_episode_source WHERE id = #{id} FOR UPDATE")
     NodeFile playback(long id);
 

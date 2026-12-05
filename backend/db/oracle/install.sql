@@ -58,4 +58,5 @@ END;
 @@19_viewing_progress.sql
 @@20_recommendation_downloads.sql
 @@21_inbox_mentions.sql
+@@22_playback_workbench.sql
 EXIT SUCCESS
