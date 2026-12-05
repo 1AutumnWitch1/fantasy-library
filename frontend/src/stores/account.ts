@@ -58,9 +58,9 @@ export const useAccountStore = defineStore('account', () => {
     if (id === profile.value?.id) profile.value = updated
   }
 
-  async function saveAvatar(file: File | null) {
+  async function saveAvatar(file: File | null, onProgress?: (percent: number) => void) {
     const owner = profile.value?.id
-    const updated = file ? await api.uploadAvatar(file) : await api.removeAvatar()
+    const updated = file ? await api.uploadAvatar(file, onProgress) : await api.removeAvatar()
     if (profile.value && owner === profile.value.id) {
       profile.value = { ...profile.value, avatarKey: updated.avatarKey }
     }
